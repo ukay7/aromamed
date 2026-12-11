@@ -22,7 +22,11 @@ class PublicSiteController extends Controller
                 ->where('branches.active', true)->orderBy('branches.id')
                 ->get(['branches.name', 'branches.slug', 'branches.location', 'organizations.name as organization']);
 
-            return view('branch-booking', compact('branches'));
+            $treatments = DB::table('services')->join('branches', 'branches.id', '=', 'services.branch_id')
+                ->where('branches.active', true)->where('services.status', 'active')->where('services.online_booking', true)
+                ->distinct()->orderBy('services.name')->limit(16)->pluck('services.name');
+
+            return view('branch-booking', compact('branches', 'treatments'));
         }
 
         $branch = DB::table('branches')->find($context->requireBranch());
@@ -99,6 +103,7 @@ class PublicSiteController extends Controller
                 'service' => $service->name,
                 'practitioner' => BranchDB::table('staff')->where('id', $data['staff_id'])->value('name'),
                 'starts_at' => $data['starts_at'],
+                'duration' => (int) $service->duration,
                 'package' => $package?->name,
             ];
         }, 3);
