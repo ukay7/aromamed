@@ -3,6 +3,7 @@
 use App\Http\Controllers\{BillingController, InsightsController, ModuleController, WorkspaceController, WorkflowController, PublicSiteController};
 use App\Http\Middleware\ClinicSession;
 use App\Http\Controllers\OrganizationController;
+use App\Http\Controllers\PublicAvailabilityController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect('/admin'));
@@ -12,6 +13,7 @@ Route::post('/logout', [WorkspaceController::class, 'logout'])->middleware('auth
 Route::middleware(ClinicSession::class)->group(function (): void {
     Route::get('/book', [PublicSiteController::class, 'index']);
     Route::get('/book/{branchSlug}', [PublicSiteController::class, 'index']);
+    Route::get('/book/{branchSlug}/slots', PublicAvailabilityController::class)->middleware('throttle:60,1,public-slots');
     Route::post('/book/{branchSlug}', [PublicSiteController::class, 'book'])->middleware('throttle:10,1');
     Route::get('/page/{branchSlug}/{slug}', [PublicSiteController::class, 'page']);
     Route::middleware('auth')->group(function (): void {

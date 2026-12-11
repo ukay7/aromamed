@@ -83,7 +83,11 @@ class ModuleController extends Controller
         $definition = $this->access->authorize($request->user(), $module);
         $source = $definition['fields'][$field]['source'] ?? null;
         abort_unless($source, 404);
-        $labels = $this->modules->labels($source);
+        if ($module === 'services' && $field === 'booking_consent_template_id') {
+            $labels = DB::table('form_templates')->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all();
+        } else {
+            $labels = $this->modules->labels($source);
+        }
         $term = mb_strtolower($request->string('search')->value());
         $options = collect($labels)->filter(fn ($label, $id) => ! $term || str_contains(mb_strtolower($label), $term) || in_array((string) $id, explode(',', $request->string('ids')->value()), true))->take(500)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values();
         return response()->json($options);

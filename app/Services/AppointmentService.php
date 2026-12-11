@@ -43,8 +43,8 @@ class AppointmentService
                 throw ValidationException::withMessages(['staff_id' => 'This practitioner is not assigned to the selected service.']);
             }
             $start = CarbonImmutable::parse($data['starts_at']);
-            $end = $start->addMinutes($data['duration']);
-            $occupied = $end->addMinutes($data['buffer']);
+            $end = $start->addMinutes((int) $data['duration']);
+            $occupied = $end->addMinutes((int) $data['buffer']);
             $closing = $start->setTimeFromTimeString($staff->ends_at);
             $opening = $start->setTimeFromTimeString($staff->starts_at);
             $activeBooking = ! in_array($data['status'], ['cancelled', 'no_show'], true);
@@ -65,8 +65,8 @@ class AppointmentService
                 $conflict = DB::table('appointments')->whereNotIn('status', ['cancelled', 'no_show'])->when($id, fn ($q) => $q->where('id', '!=', $id))->where('starts_at', '<', $occupied)->where('occupied_until', '>', $start)->where(function ($q) use ($data, $resourceIds): void {
                     $q->where('staff_id', $data['staff_id'])->orWhere('client_id', $data['client_id']);
                     if ($resourceIds) { $q->orWhereIn('room_id', $resourceIds)->orWhereIn('device_id', $resourceIds); }
-                })->exists();
-                $blocked = DB::table('blocked_times')->where('staff_id', $staff->id)->where('starts_at', '<', $occupied)->where('ends_at', '>', $start)->exists();
+                })->lockForUpdate()->value('id');
+                $blocked = DB::table('blocked_times')->where('staff_id', $staff->id)->where('starts_at', '<', $occupied)->where('ends_at', '>', $start)->lockForUpdate()->value('id');
                 if ($conflict || $blocked) {
                     throw ValidationException::withMessages(['starts_at' => 'This slot conflicts with a client, practitioner, room, device or blocked time. Choose another time.']);
                 }

@@ -42,6 +42,9 @@ class ModuleService
             if ($module === 'menu_items') { $data['icon'] = $data['icon'] ?: 'circle'; }
             if ($module === 'leads' && $existing && $existing->client_id) { $data['status'] = 'converted'; }
             if ($module === 'services') {
+                if (! empty($data['booking_consent_template_id']) && ! DB::table('form_templates')->where('id', $data['booking_consent_template_id'])->where('status', 'active')->exists()) {
+                    throw ValidationException::withMessages(['booking_consent_template_id' => 'Choose an active consent form for online booking.']);
+                }
                 foreach (['required_room_id' => ['room', 'chair'], 'required_device_id' => ['device']] as $field => $types) {
                     if (! empty($data[$field]) && ! DB::table('resources')->where('id', $data[$field])->where('status', 'active')->whereIn('type', $types)->exists()) { throw ValidationException::withMessages([$field => 'Choose an active resource of the correct type.']); }
                 }

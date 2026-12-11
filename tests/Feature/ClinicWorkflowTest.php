@@ -70,6 +70,14 @@ class ClinicWorkflowTest extends TestCase
         $this->postJson('/api/modules/appointments',$this->booking(['starts_at'=>'2026-10-31T15:40']))->assertOk();
     }
 
+    public function test_booking_accepts_duration_and_buffer_from_browser_form(): void
+    {
+        $this->actingAs($this->owner());
+        $id = $this->postJson('/api/modules/appointments', $this->booking(['duration' => '30', 'buffer' => '10']))->assertOk()->json('id');
+        $this->assertDatabaseHas('appointments', ['id' => $id, 'ends_at' => '2026-10-31 15:30:00', 'occupied_until' => '2026-10-31 15:40:00']);
+        $this->postJson('/api/modules/appointments', $this->booking(['client_id' => 2, 'starts_at' => '2026-10-31T15:35', 'duration' => '30', 'buffer' => '10']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+    }
+
     public function test_service_practitioner_eligibility_is_enforced(): void
     {
         $this->actingAs($this->owner())->postJson('/api/modules/appointments',$this->booking(['staff_id'=>3]))->assertUnprocessable()->assertJsonValidationErrors('staff_id');
