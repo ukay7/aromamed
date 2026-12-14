@@ -35,7 +35,7 @@ class ClinicAccess
         $build = function (?int $parent, array $visited = []) use (&$build, $items, $user): array {
             $result = [];
             foreach ($items->where('parent_id', $parent) as $item) {
-                if (in_array($item->id, $visited, true)) { continue; }
+                if (in_array($item->id, $visited, true) || config("clinic.modules.{$item->module}.hidden")) { continue; }
                 $children = $build($item->id, [...$visited, $item->id]);
                 $permission = config("clinic.modules.{$item->module}.permission", $item->module);
                 $canOpen = $item->module && $user->allowed($permission.'.view');

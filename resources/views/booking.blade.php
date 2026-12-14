@@ -28,6 +28,14 @@
                     <p class="eyebrow">Appointment confirmed</p>
                     <h1 class="display">You’re booked. <em>We can’t wait to see you.</em></h1>
 
+                    @if ($confirmation && ! empty($confirmation['reference']))
+                        <div class="receipt-ref" data-copy="{{ $confirmation['reference'] }}">
+                            <span>Booking reference</span>
+                            <strong>{{ $confirmation['reference'] }}</strong>
+                            <button type="button" class="receipt-copy" data-copy-btn aria-label="Copy booking reference">Copy</button>
+                        </div>
+                    @endif
+
                     @if ($confirmation)
                         <div class="receipt-card">
                             <div class="receipt-when">
@@ -40,6 +48,9 @@
                                 <div><dt>Time</dt><dd>{{ $visitStart->format('l, F j · g:i A') }}</dd></div>
                                 <div><dt>Practitioner</dt><dd>{{ $confirmation['practitioner'] }}</dd></div>
                                 <div><dt>Location</dt><dd>{{ $branch->name }} · {{ $branch->location }}</dd></div>
+                                @if (isset($confirmation['price_cents']))
+                                    <div><dt>Estimated total</dt><dd>{{ \App\Services\BookingDocuments::money($confirmation['price_cents'], $settings['currency'] ?? $branch->currency) }} <small class="receipt-small">· pay at the clinic, taxes added at checkout</small></dd></div>
+                                @endif
                                 @if ($confirmation['package'])
                                     <div><dt>Package interest</dt><dd>{{ $confirmation['package'] }} · arranged with the clinic at your visit</dd></div>
                                 @endif
@@ -60,17 +71,29 @@
                             <button type="button" class="btn btn-ghost" data-ics
                                 data-title="{{ $confirmation['service'] }} · Aroma Med Spa"
                                 data-location="Aroma Med Spa {{ $branch->name }}, {{ $branch->location }}"
-                                data-details="With {{ $confirmation['practitioner'] }}"
+                                data-details="With {{ $confirmation['practitioner'] }}{{ ! empty($confirmation['reference']) ? ' · Ref '.$confirmation['reference'] : '' }}"
                                 data-start="{{ $visitStart->utc()->format('Ymd\THis\Z') }}"
                                 data-end="{{ $visitEnd->utc()->format('Ymd\THis\Z') }}">
                                 @include('partials.booking-icon', ['name' => 'calendar']) Add to calendar
                             </button>
+                        @endif
+                        @if (! empty($confirmation['pdf_url']))
+                            <a class="btn btn-ghost" href="{{ $confirmation['pdf_url'] }}" target="_blank" rel="noopener">
+                                @include('partials.booking-icon', ['name' => 'arrow-down']) Download PDF
+                            </a>
                         @endif
                         <a class="btn btn-brand" href="{{ url('/book/'.$branch->slug) }}">Book another visit @include('partials.booking-icon', ['name' => 'arrow-right'])</a>
                     </div>
                 </div>
             </section>
             <script>
+                document.querySelector('[data-copy-btn]')?.addEventListener('click', event => {
+                    const button = event.currentTarget;
+                    navigator.clipboard?.writeText(button.closest('[data-copy]').dataset.copy).then(() => {
+                        button.textContent = 'Copied';
+                        setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+                    });
+                });
                 document.querySelector('[data-ics]')?.addEventListener('click', event => {
                     const d = event.currentTarget.dataset;
                     const clean = value => value.replace(/[\\;,]/g, match => '\\' + match).replace(/\n/g, '\\n');
@@ -163,6 +186,9 @@
                             </label>
                         </div>
 
+                        @php
+                            $dealsByService = $packages->groupBy('service_id')->map(fn ($group) => $group->sortByDesc('sessions')->first());
+                        @endphp
                         <div class="cards">
                             @forelse ($services as $service)
                                 <article class="treatment" data-group="{{ $service->category_name }}" data-name="{{ Str::lower($service->name.' '.$service->category_name) }}">
@@ -177,8 +203,22 @@
                                         <p class="kicker">{{ $service->category_name ?: 'Treatment' }}</p>
                                         <h3>{{ $service->name }}</h3>
                                         <p class="procedure">{{ \App\Services\BookingCatalogCopy::description($service->name, $service->description) }}</p>
+                                        @php
+                                            $deal = $dealsByService->get($service->id);
+                                            $saving = $deal ? $deal->sessions * $service->price_cents - $deal->price_cents : 0;
+                                        @endphp
+                                        @if ($deal)
+                                            <button type="button" class="deal" data-service="{{ $service->id }}" data-package="{{ $deal->id }}" aria-label="Book with the {{ $deal->sessions }} session package">
+                                                <span class="deal-sessions">{{ $deal->sessions }}<small>sessions</small></span>
+                                                <span class="deal-text"><strong>{{ $branch->currency }} {{ number_format($deal->price_cents / 100, 0) }}</strong>
+                                                    <small>{{ $branch->currency }} {{ number_format($deal->price_cents / $deal->sessions / 100, 0) }} per visit</small></span>
+                                                @if ($saving > 0)
+                                                    <span class="deal-save">Save {{ number_format($saving / 100, 0) }}</span>
+                                                @endif
+                                            </button>
+                                        @endif
                                         <div class="treatment-foot">
-                                            <div class="price"><small>{{ $branch->currency }}</small> {{ number_format($service->price_cents / 100, 2) }}</div>
+                                            <div class="price"><small>{{ $branch->currency }}</small> {{ number_format($service->price_cents / 100, 2) }}<span class="price-per">per session</span></div>
                                             <button class="btn btn-brand btn-sm select-btn" type="button" data-service="{{ $service->id }}" aria-label="Choose {{ $service->name }}">
                                                 Book @include('partials.booking-icon', ['name' => 'arrow-right'])
                                             </button>

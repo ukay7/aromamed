@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\{BillingController, InsightsController, ModuleController, WorkspaceController, WorkflowController, PublicSiteController};
+use App\Http\Controllers\{BillingController, DocumentController, InsightsController, ModuleController, WorkspaceController, WorkflowController, PublicSiteController};
 use App\Http\Middleware\ClinicSession;
 use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\PublicAvailabilityController;
@@ -15,6 +15,7 @@ Route::middleware(ClinicSession::class)->group(function (): void {
     Route::get('/book/{branchSlug}', [PublicSiteController::class, 'index']);
     Route::get('/book/{branchSlug}/slots', PublicAvailabilityController::class)->middleware('throttle:60,1,public-slots');
     Route::post('/book/{branchSlug}', [PublicSiteController::class, 'book'])->middleware('throttle:10,1');
+    Route::get('/book/{branchSlug}/confirmation/{appointment}', [PublicSiteController::class, 'confirmationPdf'])->whereNumber('appointment')->middleware(['signed:relative', 'throttle:30,1'])->name('booking.pdf');
     Route::get('/page/{branchSlug}/{slug}', [PublicSiteController::class, 'page']);
     Route::middleware('auth')->group(function (): void {
         Route::get('/admin/{path?}', fn () => view('workspace'))->where('path', '.*');
@@ -25,6 +26,7 @@ Route::middleware(ClinicSession::class)->group(function (): void {
             Route::put('organization', [OrganizationController::class, 'rename']);
             Route::post('organization/branches', [OrganizationController::class, 'save']);
             Route::put('organization/branches/{id}', [OrganizationController::class, 'save'])->whereNumber('id');
+            Route::post('organization/branches/{id}/price-list', [OrganizationController::class, 'loadPriceList'])->whereNumber('id');
             Route::get('organization/branches/{id}/roles', [OrganizationController::class, 'roles'])->whereNumber('id');
             Route::post('organization/memberships', [OrganizationController::class, 'membership']);
             Route::get('appointments/options', [ModuleController::class, 'bookingOptions']);
@@ -38,6 +40,9 @@ Route::middleware(ClinicSession::class)->group(function (): void {
             Route::get('billing/options', [BillingController::class, 'options']);
             Route::post('billing/invoices', [BillingController::class, 'invoice']);
             Route::get('billing/invoices/{id}', [BillingController::class, 'detail'])->whereNumber('id');
+            Route::get('billing/invoices/{id}/pdf', [DocumentController::class, 'invoicePdf'])->whereNumber('id');
+            Route::get('appointments/{id}/summary', [DocumentController::class, 'appointmentSummary'])->whereNumber('id');
+            Route::get('appointments/{id}/pdf', [DocumentController::class, 'appointmentPdf'])->whereNumber('id');
             Route::post('billing/invoices/{id}/payments', [BillingController::class, 'payment'])->whereNumber('id');
             Route::post('campaigns/{id}/prepare', [WorkflowController::class, 'campaign'])->whereNumber('id');
             Route::post('leads/{id}/convert', [WorkflowController::class, 'convertLead'])->whereNumber('id');

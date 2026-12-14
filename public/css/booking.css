@@ -847,3 +847,30 @@ a { color: inherit; }
     .seal-ring, .seal-check { stroke-dashoffset: 0; }
     .ribbon-track { animation: none; }
 }
+
+/* ---------- Receipt: reference + price ---------- */
+.receipt-ref { display: inline-flex; align-items: center; gap: 14px; margin: 4px auto 18px; padding: 10px 10px 10px 20px; border-radius: 999px; background: #fff; border: 1px dashed var(--brand-line); box-shadow: var(--shadow-sm); animation: pop .6s var(--spring) .5s both; }
+.receipt-ref span { font-size: .7rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.receipt-ref strong { font: 600 1.45rem/1 var(--serif); letter-spacing: .06em; color: var(--brand); }
+.receipt-copy { border: 0; border-radius: 999px; padding: 7px 14px; background: var(--brand-soft); color: var(--brand); font: 800 .78rem var(--sans); cursor: pointer; transition: all .25s var(--ease); }
+.receipt-copy:hover { background: var(--brand); color: #fff; }
+.receipt-small { color: var(--muted); font-size: .78rem; font-weight: 500; }
+
+/* ---------- Package deal on treatment cards ---------- */
+.deal {
+    position: relative; display: flex; align-items: center; gap: 12px; width: 100%; margin: 12px 0 2px; padding: 9px 12px 9px 9px;
+    border: 1px dashed var(--brand-line); border-radius: 14px; background: linear-gradient(100deg, var(--brand-tint), #fff 70%);
+    font: inherit; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden;
+    transition: transform .3s var(--ease), border-color .3s, box-shadow .3s;
+}
+.deal::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.75) 50%, transparent 70%); transform: translateX(-120%); }
+.deal:hover { transform: translateY(-2px); border-style: solid; border-color: var(--brand); box-shadow: var(--shadow-sm); }
+.deal:hover::after { transform: translateX(120%); transition: transform .9s var(--ease); }
+.deal[aria-pressed="true"] { border-style: solid; border-color: var(--brand); background: var(--brand-soft); }
+.deal-sessions { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 12px; background: var(--brand); color: #fff; font: 600 1.35rem/1 var(--serif); }
+.deal-sessions small { font: 700 .5rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; opacity: .85; margin-top: -8px; }
+.deal-text { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.2; }
+.deal-text strong { font-size: .95rem; }
+.deal-text small { color: var(--muted); font-size: .76rem; font-weight: 600; }
+.deal-save { flex: none; padding: 5px 9px; border-radius: 999px; background: var(--gold); color: #fff; font-size: .72rem; font-weight: 800; letter-spacing: .02em; }
+.price-per { display: block; margin-top: 2px; color: var(--muted); font: 600 .68rem var(--sans); letter-spacing: .04em; text-transform: uppercase; }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AppointmentService;
+use App\Services\BookingDocuments;
 use App\Services\BranchContext;
 use App\Services\BranchDB;
 use App\Services\BranchValidation;
@@ -11,6 +12,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 class PublicSiteController extends Controller
@@ -100,6 +102,11 @@ class PublicSiteController extends Controller
             }
 
             return [
+                'reference' => BookingDocuments::reference($appointmentId),
+                'pdf_url' => URL::temporarySignedRoute('booking.pdf', now()->addDays(90), ['branchSlug' => $request->route('branchSlug'), 'appointment' => $appointmentId], absolute: false),
+                'price_cents' => (int) BranchDB::table('appointments')->where('id', $appointmentId)->value('price_cents'),
+                'client' => $data['name'],
+                'email' => $data['email'],
                 'service' => $service->name,
                 'practitioner' => BranchDB::table('staff')->where('id', $data['staff_id'])->value('name'),
                 'starts_at' => $data['starts_at'],
@@ -111,6 +118,14 @@ class PublicSiteController extends Controller
         return redirect('/book/'.$request->route('branchSlug'))
             ->with('success', 'Your appointment is booked. Please contact the clinic for changes.')
             ->with('booking_confirmation', $confirmation);
+    }
+
+    public function confirmationPdf(BookingDocuments $documents, string $branchSlug, int $appointment): \Illuminate\Http\Response
+    {
+        $booking = $documents->appointment($appointment);
+        abort_unless($booking, 404);
+
+        return $documents->pdf('pdf.booking-confirmation', ['booking' => $booking, 'clinic' => $documents->clinic()], 'aroma-booking-'.$booking['reference']);
     }
 
     /** @return array<string, mixed>|null */

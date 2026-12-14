@@ -12,7 +12,7 @@ $bool = static fn (string $label): array => $field($label, 'checkbox', 'boolean'
 $active = $choice('Status', ['active', 'inactive']);
 $module = static fn (string $title, string $group, string $icon, array $fields, array $extra = []): array => compact('title', 'group', 'icon', 'fields') + $extra;
 
-return [
+$config = [
     'modules' => [
         'clients' => $module('Clients', 'Your clinic', 'users', [
             'name' => $required('Full name'), 'email' => $field('Email', 'email', 'nullable|email|max:255'), 'phone' => $field('Phone'), 'birth_date' => $date('Date of birth', false), 'address' => $text('Address'), 'alerts' => $text('Allergies & alerts'), 'notes' => $text('Notes'), 'marketing_consent' => $bool('Marketing opt-in recorded'), 'status' => $active,
@@ -53,3 +53,12 @@ return [
     ],
 ];
 
+// Rooms, chairs and devices are hidden unless CLINIC_ROOMS_AND_DEVICES=true is set in .env.
+// Availability then depends only on the practitioner's hours, breaks, blocked time and each session's buffer.
+if (! env('CLINIC_ROOMS_AND_DEVICES', false)) {
+    unset($config['modules']['services']['fields']['required_room_id'], $config['modules']['services']['fields']['required_device_id']);
+    unset($config['modules']['appointments']['fields']['room_id'], $config['modules']['appointments']['fields']['device_id']);
+    $config['modules']['resources']['hidden'] = true;
+}
+
+return $config;
