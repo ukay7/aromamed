@@ -12,15 +12,15 @@ use Illuminate\Support\Str;
 class PriceListLoader
 {
     /**
-     * @return array{categories:int, services:int, packages:int, practitioners:list<string>, accounts:list<array{name:string, email:string, role:string, password:?string}>}
+     * @return array{categories:int, services:int, packages:int, hidden:int, practitioners:list<string>, accounts:list<array{name:string, email:string, role:string, password:?string}>}
      */
-    public function load(int $branchId, bool $withTeam = false): array
+    public function load(int $branchId, bool $withTeam = false, bool $hideOthers = false): array
     {
-        return DB::transaction(function () use ($branchId, $withTeam): array {
+        return DB::transaction(function () use ($branchId, $withTeam, $hideOthers): array {
             $branch = DB::table('branches')->lockForUpdate()->find($branchId);
             abort_unless($branch, 404, 'Branch not found.');
             $list = config('price_list');
-            $summary = ['categories' => 0, 'services' => 0, 'packages' => 0, 'practitioners' => [], 'accounts' => []];
+            $summary = ['categories' => 0, 'services' => 0, 'packages' => 0, 'hidden' => 0, 'practitioners' => [], 'accounts' => []];
             $serviceIdsByCategory = [];
 
             foreach ($list['categories'] as $categoryName => $category) {
@@ -41,6 +41,14 @@ class PriceListLoader
                         $summary['packages']++;
                     }
                 }
+            }
+
+            if ($hideOthers) {
+                $loaded = array_merge(...array_values($serviceIdsByCategory));
+                $others = DB::table('services')->where('branch_id', $branchId)->whereNotIn('id', $loaded)->where('status', 'active')->pluck('id');
+                DB::table('services')->whereIn('id', $others)->update(['status' => 'inactive', 'online_booking' => false, 'updated_at' => now()]);
+                DB::table('packages')->where('branch_id', $branchId)->whereIn('service_id', $others)->update(['status' => 'inactive', 'updated_at' => now()]);
+                $summary['hidden'] = $others->count();
             }
 
             $team = $withTeam ? $this->createTeam($branch, $list['team'], $summary) : [];

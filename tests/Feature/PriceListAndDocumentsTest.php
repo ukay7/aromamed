@@ -79,6 +79,12 @@ class PriceListAndDocumentsTest extends TestCase
         $this->assertSame(2, DB::table('staff')->where('branch_id', $this->branch)->whereNull('user_id')->count());
         $this->assertTrue(DB::table('service_staff')->where('service_id', $this->serviceId('Body Contouring'))->exists());
         $this->artisan('clinic:load-price-list', ['branch' => 'missing'])->assertFailed();
+
+        $keptBefore = DB::table('services')->where('branch_id', 1)->where('status', 'active')->count();
+        $this->artisan('clinic:load-price-list', ['branch' => 'aroma-north-york', '--hide-others' => true])->assertSuccessful();
+        $this->assertSame(24, DB::table('services')->where('branch_id', 1)->where('status', 'active')->count());
+        $this->assertSame($keptBefore + 24, DB::table('services')->where('branch_id', 1)->count());
+        $this->get('/book/aroma-north-york')->assertOk()->assertSee('HydraFacial Signature (60 min)')->assertDontSee('Skin consultation');
     }
 
     public function test_online_booking_gets_a_reference_and_a_signed_pdf(): void

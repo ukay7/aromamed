@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class LoadPriceList extends Command
 {
-    protected $signature = 'clinic:load-price-list {branch : Branch slug} {--with-team : Also create two test practitioners and a front-desk login}';
+    protected $signature = 'clinic:load-price-list {branch : Branch slug} {--with-team : Also create two test practitioners and a front-desk login} {--hide-others : Set treatments that are not on the price list to inactive (nothing is deleted)}';
 
     protected $description = 'Load the Aroma price list (services, packages, buffers) into one branch; safe to run again';
 
@@ -20,8 +20,11 @@ class LoadPriceList extends Command
 
             return self::FAILURE;
         }
-        $result = $loader->load($branchId, (bool) $this->option('with-team'));
+        $result = $loader->load($branchId, (bool) $this->option('with-team'), (bool) $this->option('hide-others'));
         $this->info("Loaded {$result['categories']} categories, {$result['services']} services and {$result['packages']} packages.");
+        if ($result['hidden']) {
+            $this->line("Hidden {$result['hidden']} older treatments (set to inactive; nothing deleted).");
+        }
         if ($result['practitioners']) {
             $this->line('Practitioners: '.implode(', ', $result['practitioners']));
         }

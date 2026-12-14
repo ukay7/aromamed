@@ -49,8 +49,8 @@ class OrganizationController extends Controller
     public function loadPriceList(Request $request, PriceListLoader $loader, int $id): JsonResponse
     {
         $org=$this->owner($request); abort_unless(DB::table('branches')->where('organization_id',$org)->where('id',$id)->exists(),404);
-        $data=$request->validate(['with_team'=>'boolean']);
-        $result=$loader->load($id,(bool)($data['with_team']??false));
+        $data=$request->validate(['with_team'=>'boolean','hide_others'=>'boolean']);
+        $result=$loader->load($id,(bool)($data['with_team']??false),(bool)($data['hide_others']??false));
         DB::table('audit_logs')->insert(['branch_id'=>$id,'user_id'=>$request->user()->id,'action'=>'price_list_loaded','entity'=>'services','entity_id'=>null,'created_at'=>now(),'updated_at'=>now()]);
         return response()->json($result+['message'=>"Price list loaded: {$result['services']} services and {$result['packages']} packages."]);
     }
