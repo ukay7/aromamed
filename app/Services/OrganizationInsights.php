@@ -21,7 +21,7 @@ class OrganizationInsights
                 'completed'=>(clone $appointments)->where('status','completed')->count(),
                 'clients'=>DB::table('clients')->where('branch_id',$branch->id)->where('status','active')->count(),
                 'invoiced_cents'=>(int)DB::table('invoices')->where('branch_id',$branch->id)->whereBetween('created_at',[$start,$end])->sum('total_cents'),
-                'collected_cents'=>(int)DB::table('payments')->where('branch_id',$branch->id)->whereBetween('created_at',[$start,$end])->sum('amount_cents'),
+                'collected_cents'=>(int)DB::table('payments')->where('branch_id',$branch->id)->whereBetween('created_at',[$start,$end])->whereNotIn('payment_method_id',DB::table('payment_methods')->where('name','Gift card')->select('id'))->sum('amount_cents'),
                 'outstanding_cents'=>(int)DB::table('invoices')->where('branch_id',$branch->id)->sum('total_cents')-(int)DB::table('payments')->where('branch_id',$branch->id)->sum('amount_cents'),
             ];
             $rows[]=$row;
@@ -36,7 +36,7 @@ class OrganizationInsights
         $summary=$this->overview(); $branches=$summary['branches'];
         $stats=['appointments'=>array_sum(array_column($branches,'appointments')),'completed'=>array_sum(array_column($branches,'completed')),'clients'=>array_sum(array_column($branches,'clients'))];
         if (! $summary['mixed_currencies'] && $summary['currency_totals']) { $stats+=array_intersect_key($summary['currency_totals'][0],array_flip(['collected_cents','outstanding_cents'])); }
-        return $summary+['aggregate'=>true,'date'=>today()->toDateString(),'stats'=>$stats,'appointments'=>[],'week'=>[],'tasks'=>[],'services'=>[],'low_stock'=>[]];
+        return $summary+['aggregate'=>true,'date'=>today()->toDateString(),'stats'=>$stats,'appointments'=>[],'week'=>[],'tasks'=>[],'low_stock'=>[]];
     }
 
     public function reports(string $from, string $to): array

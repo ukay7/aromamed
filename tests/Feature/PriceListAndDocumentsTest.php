@@ -58,6 +58,10 @@ class PriceListAndDocumentsTest extends TestCase
         $this->assertSame(22, DB::table('packages')->where('branch_id', $this->branch)->count());
         $this->assertSame(2, DB::table('staff')->where('branch_id', $this->branch)->count());
         $this->assertSame(4, DB::table('branch_user')->where('branch_id', $this->branch)->count());
+        foreach (['usama' => 'Doctor', 'nimer' => 'Practitioner', 'anas' => 'Receptionist'] as $login => $role) {
+            $roleId = DB::table('users')->where('email', $login.'.aroma-downtown@aroma.test')->value('role_id');
+            $this->assertSame([$role, $this->branch, 0], array_values((array) DB::table('roles')->where('id', $roleId)->first(['name', 'branch_id', 'is_owner'])));
+        }
         $face = DB::table('services')->find($this->serviceId('Laser Hair Removal – Face'));
         $this->assertSame([20, 10, 7000], [$face->duration, $face->buffer, $face->price_cents]);
         $this->assertSame(40000, DB::table('packages')->where('service_id', $face->id)->value('price_cents'));
@@ -66,9 +70,55 @@ class PriceListAndDocumentsTest extends TestCase
         $this->get('/book/aroma-downtown')->assertOk()->assertSee('Laser Hair Removal – Face')->assertSee('Save 20')->assertSee('per visit');
     }
 
+    public function test_price_list_preview_matches_what_loading_creates(): void
+    {
+        $this->actingAs($this->owner());
+        $url = "/api/organization/branches/{$this->branch}/price-list";
+        $preview = $this->getJson($url)->assertOk()->assertJsonPath('already_loaded', false)->assertJsonPath('has_staff', false)->assertJsonPath('others', [])->json();
+        $this->assertSame(0, DB::table('services')->where('branch_id', $this->branch)->count());
+        $this->assertSame([['Dr. Usama', 'Doctor'], ['Nimer', 'Practitioner'], ['Anas', 'Receptionist']], array_map(fn (array $member): array => [$member['name'], $member['role']], $preview['team']));
+
+        $loaded = $this->postJson($url, ['with_team' => true])->assertOk()->json();
+        $services = array_merge(...array_column($preview['categories'], 'services'));
+        $this->assertSame([$loaded['categories'], $loaded['services'], $loaded['packages']], [count($preview['categories']), count($services), count($preview['packages'])]);
+        $this->assertEqualsCanonicalizing(array_column($services, 'name'), DB::table('services')->where('branch_id', $this->branch)->pluck('name')->all());
+        $this->assertSame(array_column($preview['team'], 'email'), array_column($loaded['accounts'], 'email'));
+        $this->assertSame(2000, $preview['packages'][0]['saving_cents']);
+
+        DB::table('services')->where('branch_id', $this->branch)->where('name', 'Laser Hair Removal – Face')->update(['name' => 'Haircut']);
+        $this->getJson($url)->assertOk()->assertJsonPath('already_loaded', true)->assertJsonPath('others', ['Haircut'])->assertJsonPath('team.0.exists', true);
+    }
+
+    public function test_test_logins_never_fall_back_to_an_administrator_role(): void
+    {
+        DB::table('roles')->where('branch_id', $this->branch)->where('name', 'Doctor')->update(['name' => 'Physician']);
+        $this->actingAs($this->owner())->postJson("/api/organization/branches/{$this->branch}/price-list", ['with_team' => true])
+            ->assertUnprocessable()->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'no user type called Doctor'));
+        $this->assertSame(0, DB::table('services')->where('branch_id', $this->branch)->count());
+        $this->assertFalse(DB::table('users')->where('email', 'like', '%@aroma.test')->exists());
+    }
+
+    public function test_migration_adds_the_doctor_user_type_to_existing_branches_once(): void
+    {
+        $doctor = DB::table('roles')->where('branch_id', $this->branch)->where('name', 'Doctor')->value('id');
+        DB::table('permission_role')->where('role_id', $doctor)->delete();
+        DB::table('roles')->where('id', $doctor)->delete();
+        $permissions = fn (string $role): array => DB::table('permission_role')->join('roles', 'roles.id', '=', 'permission_role.role_id')
+            ->where('roles.branch_id', $this->branch)->where('roles.name', $role)->orderBy('permission_id')->pluck('permission_id')->all();
+
+        $migration = require database_path('migrations/2026_12_16_000001_add_doctor_user_type.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(1, DB::table('roles')->where('branch_id', $this->branch)->where('name', 'Doctor')->count());
+        $this->assertNotEmpty($permissions('Doctor'));
+        $this->assertSame($permissions('Practitioner'), $permissions('Doctor'));
+    }
+
     public function test_only_the_organization_owner_can_load_the_price_list(): void
     {
         $manager = User::factory()->create(['organization_id' => 1]);
+        $this->actingAs($manager)->getJson("/api/organization/branches/{$this->branch}/price-list")->assertForbidden();
         $this->actingAs($manager)->postJson("/api/organization/branches/{$this->branch}/price-list")->assertForbidden();
         $this->assertSame(0, DB::table('services')->where('branch_id', $this->branch)->count());
     }
@@ -130,7 +180,7 @@ class PriceListAndDocumentsTest extends TestCase
         $this->artisan('clinic:load-price-list', ['branch' => 'aroma-downtown', '--with-team' => true]);
         $this->bookOnline('11:00', 'gone@example.test');
         $keptServices = DB::table('services')->where('branch_id', 1)->count();
-        $downtownLogin = DB::table('users')->where('email', 'sarah.aroma-downtown@aroma.test')->value('id');
+        $downtownLogin = DB::table('users')->where('email', 'usama.aroma-downtown@aroma.test')->value('id');
 
         $this->artisan('clinic:keep-only-branch', ['branch' => 'aroma-north-york'])->assertSuccessful();
         $this->assertSame(2, DB::table('branches')->count());

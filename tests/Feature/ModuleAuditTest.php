@@ -39,10 +39,10 @@ class ModuleAuditTest extends TestCase
         $client = $this->saveAndRead('clients', ['name'=>'Audit Client','email'=>'audit@example.test','status'=>'active','marketing_consent'=>true]);
         $category = $this->saveAndRead('service_categories', ['name'=>'Audit category','color'=>'#123456']);
         $resource = $this->saveAndRead('resources', ['name'=>'Audit room','type'=>'room','status'=>'active']);
-        $staff = $this->saveAndRead('staff', ['name'=>'Audit practitioner','specialty'=>'Skin','starts_at'=>'09:00','ends_at'=>'18:00','working_days'=>['1','2','3','4','5','6'],'color'=>'#123456','status'=>'active']);
-        $service = $this->saveAndRead('services', ['name'=>'Audit service','category_id'=>$category,'duration'=>30,'buffer'=>10,'price_cents'=>75.50,'required_room_id'=>$resource,'staff_ids'=>[$staff],'online_booking'=>true,'status'=>'active']);
+        $this->postJson('/api/modules/staff', ['name'=>'Audit practitioner'])->assertStatus(405);
+        $staff = DB::table('staff')->insertGetId(['branch_id'=>1,'name'=>'Audit practitioner','specialty'=>'','working_days'=>'["1","2","3","4","5","6"]']);
+        $service = $this->saveAndRead('services', ['name'=>'Audit service','category_id'=>$category,'duration'=>30,'buffer'=>10,'price_cents'=>75.50,'required_room_id'=>$resource,'online_booking'=>true,'status'=>'active']);
         $this->assertDatabaseHas('services', ['id'=>$service,'price_cents'=>7550]);
-        $this->assertDatabaseHas('service_staff', ['branch_id'=>1,'service_id'=>$service,'staff_id'=>$staff]);
         $package = $this->saveAndRead('packages', ['name'=>'Audit package','service_id'=>$service,'sessions'=>3,'valid_days'=>90,'price_cents'=>200,'status'=>'active']);
         $this->saveAndRead('client_packages', ['client_id'=>$client,'package_id'=>$package,'starts_on'=>'2026-10-30'], false);
         $plan = $this->saveAndRead('membership_plans', ['name'=>'Audit membership','price_cents'=>100,'valid_days'=>30,'benefits'=>'Member benefits','points_per_dollar'=>2]);
@@ -59,9 +59,13 @@ class ModuleAuditTest extends TestCase
         $this->postJson('/api/leads/'.$lead.'/convert')->assertOk()->assertJsonPath('id', $converted);
         $this->saveAndRead('campaigns', ['name'=>'Audit campaign','channel'=>'email','audience'=>'all_opted_in','subject'=>'Hello','body'=>'Hello {name}']);
         $this->saveAndRead('website_pages', ['title'=>'Audit page','slug'=>'audit-page','content'=>'Branch-specific page','status'=>'published']);
+        $this->get('/page/aroma-north-york/audit-page')->assertNotFound();
+        $this->get('/book/aroma-north-york')->assertOk()->assertDontSee('audit-page');
+        config(['clinic.modules.website_pages.hidden'=>false]);
+        $this->get('/book/aroma-north-york')->assertOk()->assertSee('audit-page');
         $this->get('/page/aroma-north-york/audit-page')->assertOk()->assertSee('Branch-specific page');
         $template = $this->saveAndRead('form_templates', ['name'=>'Audit consent','content'=>'Consent text','status'=>'active']);
-        $this->saveAndRead('consents', ['client_id'=>$client,'form_template_id'=>$template,'responses'=>'Acknowledged','signed_name'=>'Audit Client','acknowledged'=>true], false);
+        $this->saveAndRead('consents', ['client_id'=>$client,'form_template_id'=>$template,'responses'=>'Acknowledged','signed_name'=>'Audit Client','signature'=>self::SIGNATURE,'acknowledged'=>true], false);
         $this->saveAndRead('blocked_times', ['staff_id'=>$staff,'starts_at'=>'2026-11-02T09:00','ends_at'=>'2026-11-02T10:00','reason'=>'Training']);
         $this->saveAndRead('waitlist', ['client_id'=>$client,'service_id'=>$service,'preferred_date'=>'2026-11-03','status'=>'waiting']);
         $this->saveAndRead('menu_items', ['label'=>'Audit clients','parent_id'=>null,'module'=>'clients','icon'=>'users','sort_order'=>100,'active'=>true]);
@@ -96,8 +100,12 @@ class ModuleAuditTest extends TestCase
         $bootstrap = $this->getJson('/api/bootstrap')->assertOk()->json();
         foreach (config('clinic.modules') as $module=>$definition) {
             $this->getJson('/api/modules/'.$module)->assertOk();
-            $this->assertFalse($bootstrap['modules'][$module]['can_create']);
-            $this->assertFalse($bootstrap['modules'][$module]['can_edit']);
+            if (app(\App\Services\ClinicAccess::class)->hasScreen($module)) {
+                $this->assertFalse($bootstrap['modules'][$module]['can_create']);
+                $this->assertFalse($bootstrap['modules'][$module]['can_edit']);
+            } else {
+                $this->assertArrayNotHasKey($module, $bootstrap['modules']);
+            }
             $this->postJson('/api/modules/'.$module, [])->assertForbidden();
             $this->putJson('/api/modules/'.$module.'/1', [])->assertForbidden();
         }
@@ -141,7 +149,7 @@ class ModuleAuditTest extends TestCase
     public function test_cash_receipts_refunds_and_reports_reconcile(): void
     {
         $options = $this->getJson('/api/billing/options')->assertOk()->json('payment_methods');
-        $this->assertSame(['Cash'], array_column($options, 'name'));
+        $this->assertSame(['Cash', 'Gift card'], array_column($options, 'name'));
         $before = $this->getJson('/api/dashboard')->assertOk()->json('stats');
         $payment = ['payment_method_id'=>$options[0]['id'],'amount'=>20,'request_id'=>(string) Str::uuid()];
         $receipt = $this->postJson('/api/billing/invoices/1/payments', $payment)->assertOk()->json('id');
@@ -152,7 +160,7 @@ class ModuleAuditTest extends TestCase
         $this->assertSame($before['outstanding_cents']-1500, $after['outstanding_cents']);
         $card = DB::table('payment_methods')->insertGetId(['branch_id'=>1,'name'=>'Card','active'=>true]);
         $this->postJson('/api/billing/invoices/1/payments', ['payment_method_id'=>$card,'amount'=>1,'request_id'=>(string) Str::uuid()])->assertUnprocessable();
-        $this->getJson('/api/billing/options')->assertOk()->assertJsonCount(1,'payment_methods');
+        $this->getJson('/api/billing/options')->assertOk()->assertJsonCount(2,'payment_methods');
         $branchReport = $this->getJson('/api/reports')->assertOk()->json();
         $this->postJson('/api/branch-selection', ['branch_id'=>'all'])->assertOk();
         $this->getJson('/api/reports')->assertOk()->assertJsonPath('collected_cents',$branchReport['collected_cents'])->assertJsonPath('outstanding_cents',$branchReport['outstanding_cents']);

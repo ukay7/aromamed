@@ -34,7 +34,7 @@ a:hover{color:var(--theme-hover)}
  .btn{min-height:40px}.form-actions{flex-wrap:wrap}.toolbar{flex-wrap:wrap}.toolbar-search{width:100%;max-width:100%}
  .panel-heading{align-items:flex-start}.panel-heading>a{font-size:11px}
  .invoice-line{grid-template-columns:minmax(0,1fr) 68px 32px;padding:12px 0;border-bottom:1px solid var(--line)}
- .invoice-line .item-type{grid-column:1/3}.invoice-line .item-id{grid-column:1/3;grid-row:2}
+ .invoice-line>.pick:has(.item-type){grid-column:1/3}.invoice-line>.pick:has(.item-id){grid-column:1/3;grid-row:2}
  .invoice-line .item-quantity{grid-column:1/3;grid-row:3}.invoice-line>button{grid-column:3;grid-row:1}
  .invoice-line .form-control{font-size:14px}.theme-preview-aside{width:30%;padding:12px}.theme-preview-main{padding:12px}
  #toast-region{left:16px;right:16px;bottom:16px;max-width:none}

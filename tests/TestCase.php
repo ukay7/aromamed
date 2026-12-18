@@ -6,6 +6,8 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected const SIGNATURE = '{"w":4800,"h":1900,"strokes":[[600,1200,900,500,1300,1300,1800,600],[2100,900,2900,1000]]}';
+
     public function createApplication(): \Illuminate\Foundation\Application
     {
         $app=parent::createApplication();

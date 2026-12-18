@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Book a visit · Aroma Med Spa</title>
     <meta name="description" content="Choose an Aroma Med Spa location, explore the treatment menu and reserve a time with your practitioner.">
+    @include('partials.branch-theme')
     @include('partials.booking-assets')
 </head>
 <body class="portal">

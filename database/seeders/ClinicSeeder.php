@@ -22,12 +22,10 @@ class ClinicSeeder extends Seeder
             foreach ($permissionModules as $module) { foreach (['view', 'create', 'edit'] as $action) { DB::table('permissions')->insert(['name' => $module.'.'.$action, 'module' => $module, 'action' => $action]); } }
             $roleScopes = [
                 'Manager' => array_diff($permissionModules, ['access']),
-                'Receptionist' => ['dashboard','appointments','blocked_times','waitlist','clients','services','staff','packages','invoices','tasks','form_templates'],
-                'Practitioner' => ['dashboard','appointments','clients','treatment_records','form_templates','photos','services','tasks'],
-                'Stylist' => ['dashboard','appointments','clients','treatment_records','services','tasks'],
-                'Accountant' => ['dashboard','invoices','reports','clients'],
-                'Inventory' => ['dashboard','products'],
-                'Marketing' => ['dashboard','campaigns','tasks'],
+                'Receptionist' => ['dashboard','appointments','blocked_times','waitlist','follow_ups','clients','services','staff','packages','invoices','orders','gift_cards','tasks','form_templates'],
+                'Doctor' => ['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
+                'Practitioner' => ['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
+                'Accountant' => ['dashboard','invoices','orders','gift_cards','reports','clients'],
             ];
             foreach ($roleScopes as $name => $modules) {
                 $role = $insert('roles', ['name' => $name, 'description' => $name.' workspace']);
@@ -44,6 +42,7 @@ class ClinicSeeder extends Seeder
             $menuOrder = ['appointments', 'clients', ...array_diff(array_keys(config('clinic.modules')), ['appointments','clients'])];
             foreach ($menuOrder as $key) {
                 $module = config('clinic.modules.'.$key);
+                if (! ($module['screen'] ?? true)) { continue; }
                 $menu[$key] = $insert('menu_items', ['label' => $module['title'], 'module' => $key, 'parent_id' => isset($module['parent']) ? $menu[$module['parent']] : $groups[$module['group']], 'icon' => $module['icon'], 'sort_order' => ++$order]);
             }
             $insert('menu_items', ['label' => 'Reports & insights', 'module' => 'reports', 'parent_id' => $groups['Business'], 'icon' => 'chart-bar', 'sort_order' => 200]);
@@ -62,6 +61,7 @@ class ClinicSeeder extends Seeder
             $insert('packages', ['name' => 'Facial Refresh · 3 visits', 'service_id' => 8, 'sessions' => 3, 'valid_days' => 90, 'price_cents' => 36000]);
             $insert('client_packages', ['client_id' => 1, 'package_id' => 1, 'starts_on' => today()->subDays(7), 'expires_on' => today()->addDays(173), 'sessions_total' => 6, 'sessions_used' => 0]);
             $form = $insert('form_templates', ['name' => 'Consultation & treatment acknowledgement', 'content' => 'Record the client’s concerns, relevant history, explained procedure, alternatives and aftercare. This sample template must be reviewed for your clinic before real use.']);
+            DB::table('staff_categories')->insertUsing(['branch_id', 'staff_id', 'service_category_id'], DB::table('service_staff')->join('services', 'services.id', '=', 'service_staff.service_id')->distinct()->select('service_staff.branch_id', 'service_staff.staff_id', 'services.category_id'));
             foreach ([[1,1,1,'09:00','confirmed'],[2,8,2,'10:00','checked_in'],[3,5,3,'11:00','confirmed'],[4,2,1,'11:00','confirmed'],[5,6,3,'14:00','confirmed'],[6,4,2,'15:00','confirmed']] as [$client,$serviceId,$staff,$time,$status]) {
                 $s = DB::table('services')->find($serviceId); $start = today()->setTimeFromTimeString($time);
                 $appointment = $insert('appointments', ['client_id' => $client, 'service_id' => $serviceId, 'staff_id' => $staff, 'room_id' => $staff, 'device_id' => $serviceId === 1 ? 4 : null, 'starts_at' => $start, 'ends_at' => $start->copy()->addMinutes($s->duration), 'occupied_until' => $start->copy()->addMinutes($s->duration + 10), 'duration' => $s->duration, 'buffer' => 10, 'price_cents' => $s->price_cents, 'status' => $status, 'notes' => 'Sample appointment']);
@@ -83,6 +83,7 @@ class ClinicSeeder extends Seeder
                 $insert('stock_movements', ['product_id'=>$id,'quantity'=>$stock,'reason'=>'Sample opening stock','batch'=>'DEMO-2026','expires_on'=>today()->addYear(),'request_id'=>'seed-stock-'.$id,'user_id'=>$user]);
             }
             $insert('payment_methods', ['name'=>'Cash']);
+            $insert('payment_methods', ['name'=>'Gift card']);
             $invoice = $insert('invoices', ['number'=>'AM-00001','client_id'=>2,'due_on'=>today()->addDays(7),'subtotal_cents'=>13500,'discount_cents'=>0,'tax_cents'=>1755,'total_cents'=>15255,'request_id'=>'sample-invoice-1']);
             DB::table('invoice_lines')->insert(['invoice_id'=>$invoice,'description'=>'Signature facial','item_type'=>'service','item_id'=>8,'quantity'=>1,'unit_price_cents'=>13500,'total_cents'=>13500,'branch_id'=>1]);
             $insert('payments', ['invoice_id'=>$invoice,'payment_method_id'=>1,'amount_cents'=>10000,'request_id'=>'sample-payment-1','user_id'=>$user]);

@@ -164,10 +164,14 @@
                             <p class="eyebrow">Step 2 of 4</p>
                             <h2 class="display display-sm">Choose your <em>treatment</em></h2>
                         </div>
+                        <div class="menu-head-actions">
                         <div class="segmented" role="group" aria-label="Catalogue">
                             <button type="button" data-tab="services" aria-pressed="true">Treatments <span>{{ $services->count() }}</span></button>
                             <button type="button" data-tab="packages" aria-pressed="false">Packages <span>{{ $packages->count() }}</span></button>
+                            @if ($products->isNotEmpty())<button type="button" data-tab="products" aria-pressed="false">Products <span>{{ $products->count() }}</span></button>@endif
                             <i class="segmented-thumb" aria-hidden="true"></i>
+                        </div>
+                        <button type="button" class="gift-open" data-gift-open title="Give a gift card">@include('partials.booking-icon', ['name' => 'gift']) <span>Gift card</span></button>
                         </div>
                     </div>
 
@@ -193,7 +197,7 @@
                             @forelse ($services as $service)
                                 <article class="treatment" data-group="{{ $service->category_name }}" data-name="{{ Str::lower($service->name.' '.$service->category_name) }}">
                                     <div class="treatment-media">
-                                        <img loading="lazy" src="{{ asset(\App\Services\BookingImagery::forService($service->name, $service->category_name)) }}" alt="">
+                                        <img loading="lazy" src="{{ $service->image }}" alt="">
                                         <span class="tag">@include('partials.booking-icon', ['name' => 'clock']) {{ $service->duration }} min</span>
                                         @if ($service->consent_form)
                                             <span class="tag tag-right">@include('partials.booking-icon', ['name' => 'shield']) Online consent</span>
@@ -219,9 +223,11 @@
                                         @endif
                                         <div class="treatment-foot">
                                             <div class="price"><small>{{ $branch->currency }}</small> {{ number_format($service->price_cents / 100, 2) }}<span class="price-per">per session</span></div>
-                                            <button class="btn btn-brand btn-sm select-btn" type="button" data-service="{{ $service->id }}" aria-label="Choose {{ $service->name }}">
-                                                Book @include('partials.booking-icon', ['name' => 'arrow-right'])
-                                            </button>
+                                            <span class="foot-actions">
+                                                <button class="btn btn-brand btn-sm select-btn" type="button" data-service="{{ $service->id }}" aria-label="Choose {{ $service->name }}">
+                                                    Book @include('partials.booking-icon', ['name' => 'arrow-right'])
+                                                </button>
+                                            </span>
                                         </div>
                                     </div>
                                 </article>
@@ -241,7 +247,7 @@
                                 @if ($included)
                                     <article class="treatment package">
                                         <div class="treatment-media">
-                                            <img loading="lazy" src="{{ asset(\App\Services\BookingImagery::forService($included->name, $included->category_name)) }}" alt="">
+                                            <img loading="lazy" src="{{ $included->image }}" alt="">
                                             <span class="tag">@include('partials.booking-icon', ['name' => 'layers']) {{ $package->sessions }} sessions</span>
                                             @if ($package->sessions > 0)
                                                 <span class="tag tag-right tag-gold">{{ $branch->currency }} {{ number_format($package->price_cents / 100 / $package->sessions, 2) }} / visit</span>
@@ -250,12 +256,10 @@
                                         <div class="treatment-body">
                                             <p class="kicker">Treatment package</p>
                                             <h3>{{ $package->name }}</h3>
-                                            <p class="procedure">{{ $package->sessions }} sessions of {{ $included->name }}, valid for {{ $package->valid_days }} days. Book your first visit now and arrange the package with the clinic.</p>
+                                            <p class="procedure">{{ $package->description ?: $package->sessions.' sessions of '.$included->name.'.' }} Valid for {{ $package->valid_days }} days.</p>
                                             <div class="treatment-foot">
                                                 <div class="price"><small>{{ $branch->currency }}</small> {{ number_format($package->price_cents / 100, 2) }}</div>
-                                                <button type="button" class="btn btn-brand btn-sm select-btn" data-service="{{ $included->id }}" data-package="{{ $package->id }}" aria-label="Book a visit with {{ $package->name }}">
-                                                    Book a visit @include('partials.booking-icon', ['name' => 'arrow-right'])
-                                                </button>
+                                                <form method="post" action="{{ url('/book/'.$branch->slug.'/cart') }}" data-add-cart>@csrf<input type="hidden" name="type" value="package"><input type="hidden" name="id" value="{{ $package->id }}"><button class="btn btn-brand btn-sm">@include('partials.booking-icon', ['name' => 'bag']) Add to cart</button></form>
                                             </div>
                                         </div>
                                     </article>
@@ -264,7 +268,29 @@
                                 <p class="empty">This location has no packages available online. <button type="button" class="link-btn" data-tab="services">Browse treatments</button></p>
                             @endforelse
                         </div>
+                        <p class="package-how">Buy a package, then book each session from your account. Sessions are counted as you use them (1 of {{ $packages->max('sessions') ?: 3 }}, 2 of {{ $packages->max('sessions') ?: 3 }} …).</p>
                     </div>
+
+                    @if ($products->isNotEmpty())
+                        <div id="products-list" hidden>
+                            <div class="cards">
+                                @foreach ($products as $product)
+                                    <article class="treatment product">
+                                        <div class="treatment-media"><img loading="lazy" src="{{ \App\Services\BookingImagery::url($product->image_path ?: \App\Services\BookingImagery::PRODUCTS) }}" alt="">@if ($product->stock <= 3)<span class="tag tag-right tag-gold">Only {{ $product->stock }} left</span>@endif</div>
+                                        <div class="treatment-body">
+                                            <p class="kicker">Skin care</p>
+                                            <h3>{{ $product->name }}</h3>
+                                            @if ($product->description)<p class="procedure">{{ $product->description }}</p>@endif
+                                            <div class="treatment-foot">
+                                                <div class="price"><small>{{ $branch->currency }}</small> {{ number_format($product->price_cents / 100, 2) }}</div>
+                                                <form method="post" action="{{ url('/book/'.$branch->slug.'/cart') }}" data-add-cart>@csrf<input type="hidden" name="type" value="product"><input type="hidden" name="id" value="{{ $product->id }}"><button class="btn btn-brand btn-sm">@include('partials.booking-icon', ['name' => 'bag']) Add to cart</button></form>
+                                            </div>
+                                        </div>
+                                    </article>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </section>
 
                 <div class="booking-layout" id="later-stages" hidden>
@@ -314,29 +340,65 @@
                                     <h1 class="display display-sm" tabindex="-1">Almost there. <em>Your details.</em></h1>
                                 </div>
                             </div>
-                            <form method="post" id="book-form" action="{{ url('/book/'.$branch->slug) }}">
+                            <div class="added-panel panel" id="added-panel" hidden tabindex="-1">
+                                <span class="added-check">@include('partials.booking-icon', ['name' => 'check', 'stroke' => 2.4])</span>
+                                <div>
+                                    <p class="eyebrow">Added to your cart</p>
+                                    <h2 id="added-name"></h2>
+                                    <p id="added-detail"></p>
+                                </div>
+                                <div class="added-actions">
+                                    <button type="button" class="btn btn-ghost" id="book-another">@include('partials.booking-icon', ['name' => 'plus']) Book another treatment</button>
+                                    <a class="btn btn-brand" href="{{ url('/book/'.$branch->slug.'/cart') }}">Go to cart and check out @include('partials.booking-icon', ['name' => 'arrow-right'])</a>
+                                </div>
+                            </div>
+                            <form method="post" id="book-form" action="{{ url('/book/'.$branch->slug.'/cart') }}">
                                 @csrf
+                                <input type="hidden" name="type" value="service">
                                 <input type="hidden" name="service_id">
                                 <input type="hidden" name="staff_id">
                                 <input type="hidden" name="starts_at">
                                 <input type="hidden" name="package_id">
+                                <div class="note" role="alert" id="book-errors" hidden></div>
 
                                 <div class="panel">
-                                    <div class="panel-head"><h2>Contact information</h2><span class="panel-hint">Used only for this booking</span></div>
-                                    <div class="fields fields-contact">
-                                        <label class="field">
-                                            <span>Full name</span>
-                                            <input autocomplete="name" name="name" maxlength="100" value="{{ old('name') }}" placeholder="First and last name" required>
+                                    <div class="panel-head"><h2>Who is this visit for?</h2><span class="panel-hint">You can book for others too</span></div>
+                                    <div class="who" role="radiogroup" aria-label="Who is this visit for">
+                                        <label class="who-option">
+                                            <input type="radio" name="for" value="me" @checked(old('for', 'me') === 'me')>
+                                            <span>@include('partials.booking-icon', ['name' => 'user'])<strong>Me</strong><small>{{ $account ? $account->name : 'My own visit' }}</small></span>
                                         </label>
-                                        <label class="field">
-                                            <span>Email address</span>
-                                            <input type="email" autocomplete="email" name="email" maxlength="255" value="{{ old('email') }}" placeholder="you@example.com" required>
-                                        </label>
-                                        <label class="field">
-                                            <span>Phone number</span>
-                                            <input type="tel" autocomplete="tel" name="phone" maxlength="40" value="{{ old('phone') }}" placeholder="Best number to reach you" required>
+                                        <label class="who-option">
+                                            <input type="radio" name="for" value="other" @checked(old('for') === 'other')>
+                                            <span>@include('partials.booking-icon', ['name' => 'plus'])<strong>Someone else</strong><small>Family or a friend</small></span>
                                         </label>
                                     </div>
+                                    @if ($account)
+                                        <p class="who-me" data-who="me">Booking as <strong>{{ $account->name }}</strong> · {{ $account->email }}@if ($account->phone) · {{ $account->phone }}@endif</p>
+                                    @endif
+                                    <div class="people-chips" data-who="other" data-chips hidden>
+                                        <span>Booked for before:</span>
+                                        @foreach ($people['others'] as $person)
+                                            <button type="button" data-person="{{ json_encode($person) }}">{{ $person['name'] }}</button>
+                                        @endforeach
+                                    </div>
+                                    <div class="fields fields-contact" id="contact-fields">
+                                        <label class="field">
+                                            <span data-label-me="Full name" data-label-other="Their full name">Full name</span>
+                                            <input autocomplete="name" name="name" maxlength="100" value="{{ old('name', $people['me']['name'] ?? '') }}" placeholder="First and last name" required>
+                                        </label>
+                                        <label class="field">
+                                            <span data-label-me="Email address" data-label-other="Their email (optional)">Email address</span>
+                                            <input type="email" autocomplete="email" name="email" maxlength="255" value="{{ old('email', $people['me']['email'] ?? '') }}" placeholder="you@example.com" required>
+                                        </label>
+                                        <label class="field">
+                                            <span data-label-me="Phone number" data-label-other="Their phone">Phone number</span>
+                                            <input type="tel" autocomplete="tel" name="phone" maxlength="40" value="{{ old('phone', $people['me']['phone'] ?? '') }}" placeholder="Best number to reach you" required>
+                                        </label>
+                                    </div>
+                                    @unless ($account)
+                                        <p class="panel-hint who-hint" data-who="me">Your account will use this email when you check out. Already have one? You can sign in at checkout.</p>
+                                    @endunless
                                 </div>
 
                                 <fieldset id="consent" class="panel consent" hidden disabled>
@@ -354,14 +416,18 @@
                                             <textarea name="consent_responses" rows="3">{{ old('consent_responses') }}</textarea>
                                         </label>
                                         <label class="field wide">
-                                            <span>Signature: type your full name</span>
-                                            <input class="signature" name="signed_name" maxlength="100" autocomplete="off" value="{{ old('signed_name') }}" required>
+                                            <span>Your full name</span>
+                                            <input name="signed_name" maxlength="100" autocomplete="off" value="{{ old('signed_name') }}" required>
                                         </label>
+                                        <div class="field wide">
+                                            <span>Your signature</span>
+                                            <signature-pad name="signature" signer="signed_name" value="{{ old('signature') }}"></signature-pad>
+                                        </div>
                                     </div>
                                     <label class="check">
                                         <input name="consent_accepted" type="checkbox" value="1" required>
                                         <span class="check-box">@include('partials.booking-icon', ['name' => 'check', 'stroke' => 2.4])</span>
-                                        <span>I have read this form and sign it using the name above.</span>
+                                        <span>I have read this form, and the signature above is mine.</span>
                                     </label>
                                 </fieldset>
                                 <p class="notice" id="clinic-consent" hidden>@include('partials.booking-icon', ['name' => 'shield']) Your clinic will take you through treatment consent at your visit.</p>
@@ -373,7 +439,7 @@
                                 </label>
                                 <div class="stage-actions form-actions">
                                     <button class="link-btn" type="button" data-back="2">@include('partials.booking-icon', ['name' => 'arrow-left']) Change time</button>
-                                    <button type="submit" class="btn btn-brand btn-lg">Confirm appointment @include('partials.booking-icon', ['name' => 'check'])</button>
+                                    <button type="submit" class="btn btn-brand btn-lg">@include('partials.booking-icon', ['name' => 'bag']) Add to cart</button>
                                 </div>
                             </form>
                         </section>
@@ -393,9 +459,9 @@
                             <div class="visit-total"><span>Service price</span><strong id="visit-price"></strong></div>
                             <div class="visit-cta">
                                 <button class="btn btn-brand btn-lg" type="button" id="to-details" disabled>Continue to details @include('partials.booking-icon', ['name' => 'arrow-right'])</button>
-                                <button class="btn btn-brand btn-lg" type="submit" form="book-form" id="aside-submit">Confirm appointment @include('partials.booking-icon', ['name' => 'check'])</button>
+                                <button class="btn btn-brand btn-lg" type="submit" form="book-form" id="aside-submit">@include('partials.booking-icon', ['name' => 'bag']) Add to cart</button>
                             </div>
-                            <p class="visit-note">@include('partials.booking-icon', ['name' => 'wallet']) No payment is collected online.</p>
+                            <p class="visit-note">@include('partials.booking-icon', ['name' => 'wallet']) No payment online. Your time is booked when you check out.</p>
                         </div>
                     </aside>
                 </div>
@@ -407,7 +473,7 @@
             </div>
 
             @php
-                $detailsFields = ['name', 'email', 'phone', 'acknowledged', 'consent_template_id', 'consent_version', 'signed_name', 'consent_accepted', 'consent_responses'];
+                $detailsFields = ['name', 'email', 'phone', 'for', 'acknowledged', 'consent_template_id', 'consent_version', 'signed_name', 'signature', 'consent_accepted', 'consent_responses'];
                 $bookingData = [
                     'services' => $services,
                     'packages' => $packages,
@@ -415,8 +481,13 @@
                     'assignments' => $assignments,
                     'currency' => $branch->currency,
                     'slotsUrl' => url('/book/'.$branch->slug.'/slots'),
+                    'phone' => filled($settings['phone'] ?? null) ? $settings['phone'] : null,
+                    'noticeHours' => (int) ($settings['booking_notice_hours'] ?? 0),
+                    'signedIn' => (bool) $account,
+                    'me' => $people['me'],
                     'old' => [
                         'service' => old('service_id'),
+                        'consent' => old('consent_template_id').':'.old('consent_version'),
                         'package' => old('package_id'),
                         'staff' => old('staff_id'),
                         'time' => old('starts_at'),
@@ -425,6 +496,7 @@
                 ];
             @endphp
             <script>window.aromaBooking = {{ Illuminate\Support\Js::from($bookingData) }};</script>
+            <script src="{{ asset('js/signature-pad.js') }}?v={{ filemtime(public_path('js/signature-pad.js')) }}" defer></script>
             <script src="{{ asset('js/customer-booking.js') }}?v={{ filemtime(public_path('js/customer-booking.js')) }}" defer></script>
         @endif
     </main>
@@ -439,5 +511,6 @@
             </nav>
         </div>
     </footer>
+    @include('shop.gift-dialog', ['ajax' => true, 'giftPackages' => $packages, 'money' => fn (int $cents): string => \App\Services\BookingDocuments::money($cents, $branch->currency)])
 </body>
 </html>

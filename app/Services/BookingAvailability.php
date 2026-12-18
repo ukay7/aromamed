@@ -11,10 +11,21 @@ class BookingAvailability
 {
     private const SLOT_INTERVAL_MINUTES = 15;
 
-    /** @return list<array{date: string, slots: list<string>}> */
-    public function week(int $serviceId, int $staffId, CarbonImmutable $firstDay): array
+    /**
+     * Open start times for each of seven days. A day without times says why: the practitioner does not
+     * work that day (closed), every fitting time is taken (full), or it is inside the booking notice (soon).
+     * Notice is true when the booking notice hid times that would otherwise be open.
+     *
+     * Staff booking at the clinic passes options: their own length (minutes of treatment plus clean-up), a visit
+     * to leave out while it is being moved, the client whose other visits are busy too, rooms or devices chosen
+     * on the form, and no online booking notice, so only times already past are hidden.
+     *
+     * @param  array{minutes?: int, ignore?: int, client?: int, resources?: list<int>, notice?: bool}  $options
+     * @return list<array{date: string, slots: list<string>, reason: 'closed'|'full'|'soon'|null, notice: bool}>
+     */
+    public function week(int $serviceId, int $staffId, CarbonImmutable $firstDay, bool $onlineOnly = true, array $options = []): array
     {
-        $service = BranchDB::table('services')->where('online_booking', true)->where('status', 'active')->find($serviceId);
+        $service = BranchDB::table('services')->when($onlineOnly, fn ($query) => $query->where('online_booking', true))->where('status', 'active')->find($serviceId);
         if (! $service) {
             throw ValidationException::withMessages(['service_id' => 'Choose a treatment offered online at this branch.']);
         }
@@ -24,16 +35,19 @@ class BookingAvailability
             throw ValidationException::withMessages(['staff_id' => 'Choose a practitioner offering this treatment at this branch.']);
         }
 
-        $minutes = (int) $service->duration + (int) $service->buffer;
+        $minutes = $options['minutes'] ?? (int) $service->duration + (int) $service->buffer;
         $workingDays = array_map('intval', json_decode($staff->working_days, true));
-        $earliest = now()->toImmutable()->addHours((int) BranchDB::table('settings')->where('key', 'booking_notice_hours')->value('value'));
+        $earliest = ($options['notice'] ?? true) ? now()->toImmutable()->addHours((int) BranchDB::table('settings')->where('key', 'booking_notice_hours')->value('value')) : now()->toImmutable();
         $resourcesReady = $this->availableResources($service);
-        $busy = $this->busyIntervals($staffId, $service, $firstDay);
+        $busy = $this->busyIntervals($staffId, $service, $firstDay, $options);
         $days = [];
         for ($offset = 0; $offset < 7; $offset++) {
             $day = $firstDay->addDays($offset);
             $slots = [];
-            if ($resourcesReady && in_array($day->dayOfWeek, $workingDays, true)) {
+            $working = $resourcesReady && in_array($day->dayOfWeek, $workingDays, true);
+            $notice = false;
+            $fits = false;
+            if ($working) {
                 $opening = $day->setTimeFromTimeString($staff->starts_at);
                 $closing = $day->setTimeFromTimeString($staff->ends_at);
                 $breakStart = $staff->break_start ? $day->setTimeFromTimeString($staff->break_start) : null;
@@ -41,15 +55,27 @@ class BookingAvailability
 
                 for ($start = $opening; $start < $closing; $start = $start->addMinutes(self::SLOT_INTERVAL_MINUTES)) {
                     $end = $start->addMinutes($minutes);
-                    if ($start < $earliest || $end > $closing || ($breakStart && $breakEnd && $start < $breakEnd && $end > $breakStart)) {
+                    if ($end > $closing || ($breakStart && $breakEnd && $start < $breakEnd && $end > $breakStart)) {
                         continue;
                     }
+                    if ($start < $earliest) {
+                        $notice = $notice || ! $this->overlaps($busy, $start, $end);
+                        continue;
+                    }
+                    $fits = true;
                     if (! $this->overlaps($busy, $start, $end)) {
                         $slots[] = $start->format('H:i');
                     }
                 }
             }
-            $days[] = ['date' => $day->toDateString(), 'slots' => array_values(array_unique($slots))];
+            $reason = match (true) {
+                $slots !== [] => null,
+                ! $working => 'closed',
+                $fits => 'full',
+                $notice => 'soon',
+                default => null,
+            };
+            $days[] = ['date' => $day->toDateString(), 'slots' => array_values(array_unique($slots)), 'reason' => $reason, 'notice' => $notice];
         }
 
         return $days;
@@ -66,16 +92,23 @@ class BookingAvailability
         return true;
     }
 
-    /** @return list<stdClass> */
-    private function busyIntervals(int $staffId, stdClass $service, CarbonImmutable $firstDay): array
+    /**
+     * @param  array{ignore?: int, client?: int, resources?: list<int>}  $options
+     * @return list<stdClass>
+     */
+    private function busyIntervals(int $staffId, stdClass $service, CarbonImmutable $firstDay, array $options = []): array
     {
         $until = $firstDay->addDays(7);
-        $resourceIds = array_filter([$service->required_room_id, $service->required_device_id]);
+        $resourceIds = array_values(array_unique(array_filter([$service->required_room_id, $service->required_device_id, ...($options['resources'] ?? [])])));
         $appointments = BranchDB::table('appointments')
             ->whereNotIn('status', ['cancelled', 'no_show'])
+            ->when($options['ignore'] ?? null, fn (Builder $query, int $id) => $query->where('id', '!=', $id))
             ->where('starts_at', '<', $until)->where('occupied_until', '>', $firstDay)
-            ->where(function (Builder $query) use ($staffId, $resourceIds): void {
+            ->where(function (Builder $query) use ($staffId, $resourceIds, $options): void {
                 $query->where('staff_id', $staffId);
+                if ($options['client'] ?? null) {
+                    $query->orWhere('client_id', $options['client']);
+                }
                 if ($resourceIds) {
                     $query->orWhereIn('room_id', $resourceIds)->orWhereIn('device_id', $resourceIds);
                 }

@@ -11,6 +11,7 @@ class ModuleRequest extends FormRequest
     public function authorize(): bool
     {
         app(ClinicAccess::class)->authorize($this->user(), $this->route('module'), $this->route('id') ? 'edit' : 'create');
+        abort_if($this->route('module') === 'staff', 405, 'People are added under Users, then set up in Services & hours.');
         return true;
     }
 
@@ -23,9 +24,9 @@ class ModuleRequest extends FormRequest
             if ($module === $table) { $rules[$column] = [...explode('|', $rules[$column]), \App\Services\BranchValidation::unique($table, $column, $this->route('id'))]; }
         }
         if ($module === 'users' && ! $this->route('id')) { $rules['password'] = 'required|string|min:12|max:100'; }
-        if ($module === 'services') { $rules['staff_ids.*'] = 'integer|exists:staff,id|distinct'; }
-        if ($module === 'staff') { $rules['working_days.*'] = 'integer|between:0,6|distinct'; }
-        if ($module === 'appointments') { $rules['waitlist_id'] = 'nullable|integer|exists:waitlist,id'; }
+        if ($module === 'consents') { $rules['signature'] = ['bail', ...explode('|', $rules['signature']), new \App\Services\SignatureInk]; }
+        if ($module === 'appointments') { $rules['waitlist_id'] = 'nullable|integer|exists:waitlist,id'; $rules['follow_up_id'] = ['nullable', 'integer', \App\Services\BranchValidation::exists('follow_ups')]; }
+        if (collect($definition['fields'])->contains('type', 'image')) { $rules['remove_image'] = 'nullable|boolean'; }
         if (in_array($module, ['stock_movements', 'reward_entries'], true)) { $rules['request_id'] = 'required|uuid'; }
         foreach ($definition['fields'] as $name => $field) {
             if (! empty($field['source'])) {

@@ -1,0 +1,61 @@
+/* Aroma forms: a clinic form drawn like the printed page, with the clinic's header and footer. */
+.aroma-form {
+    --af-brand: var(--brand, var(--sage, #ad2f8c));
+    --af-ink: #2e1428; --af-muted: #7d6577; --af-line: #e8d9e3; --af-soft: color-mix(in srgb, var(--af-brand) 6%, #fff);
+    container-type: inline-size;
+    max-width: 860px; margin: 0 auto; padding: 32px 36px 26px; border: 1px solid var(--af-line); border-radius: 16px;
+    background: #fff; color: var(--af-ink); font-size: 15px; line-height: 1.5; box-shadow: 0 18px 40px -28px rgba(60, 20, 50, .35);
+}
+.af-head { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 20px; border-bottom: 2px solid var(--af-brand); }
+.af-brand { display: flex; gap: 16px; align-items: center; min-width: 0; }
+.af-brand img { width: 64px; height: auto; flex: none; }
+.af-brand strong { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.9rem; font-weight: 600; line-height: 1; letter-spacing: .08em; text-transform: uppercase; }
+.af-brand span { display: block; margin-top: 4px; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.12rem; color: var(--af-muted); }
+.af-brand em { display: block; margin-top: 10px; font-style: normal; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.25rem; letter-spacing: .06em; color: var(--af-brand); }
+.af-contact { flex: none; margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--af-muted); }
+.af-contact li { display: flex; align-items: center; gap: 7px; margin: 3px 0; }
+.af-contact svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--af-brand); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.af-section { margin-top: 24px; }
+.af-section h3 { margin: 0 0 12px; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.45rem; font-weight: 600; letter-spacing: .02em; }
+.af-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 18px; }
+.af-full { grid-column: span 6; } .af-half { grid-column: span 3; } .af-third { grid-column: span 2; }
+.af-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; font-weight: 400; }
+.af-label { font-weight: 600; font-size: .9rem; }
+.af-label b { color: var(--af-brand); }
+.aroma-form input:not([type]), .aroma-form input[type=text], .aroma-form input[type=email], .aroma-form input[type=tel], .aroma-form input[type=date], .aroma-form input[type=number], .aroma-form select, .aroma-form textarea {
+    width: 100%; min-height: 42px; padding: 8px 2px; border: 0; border-bottom: 1.5px solid var(--af-line); border-radius: 0; background: transparent; font: inherit; color: inherit;
+}
+.aroma-form textarea { min-height: 70px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--af-line); border-radius: 10px; }
+.aroma-form input:focus, .aroma-form select:focus, .aroma-form textarea:focus { outline: 0; border-color: var(--af-brand); box-shadow: 0 2px 0 -0.5px var(--af-brand); }
+.aroma-form textarea:focus { box-shadow: 0 0 0 3px var(--af-soft); }
+.af-choices { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.af-choice { display: inline-flex; gap: 8px; align-items: center; margin: 0; font-weight: 500; cursor: pointer; }
+.af-choice input[type=radio], .af-choice input[type=checkbox] { width: 19px; height: 19px; margin: 0; accent-color: var(--af-brand); flex: none; }
+.af-other input[type=text] { min-height: 32px; width: 180px; }
+.af-detail { display: flex; flex: 1 1 260px; gap: 8px; align-items: center; margin: 0; font-weight: 500; color: var(--af-muted); }
+.af-detail[hidden] { display: none; }
+.af-detail input { flex: 1; }
+.af-subhead { margin: 6px 0 0; font-size: 1rem; color: var(--af-brand); }
+.af-note { margin: 0; color: var(--af-muted); }
+.af-terms { padding: 14px 16px; border-radius: 12px; background: var(--af-soft); font-size: .88rem; color: #4b3546; }
+.af-sign { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 18px; margin-top: 22px; padding-top: 18px; border-top: 1px dashed var(--af-line); }
+.af-date strong { padding: 9px 0; border-bottom: 1.5px solid var(--af-line); font-weight: 600; }
+.af-agree-box { align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--af-soft); }
+.af-agree-box input { margin-top: 2px !important; }
+.af-foot { margin: 18px 0 0; text-align: center; font-weight: 700; font-style: italic; font-size: .85rem; color: var(--af-muted); }
+.af-answer { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--af-line); white-space: normal; }
+.af-answer.is-blank { color: #b3a2ad; font-style: italic; }
+.aroma-form signature-ink { display: block; max-width: 320px; }
+@media (max-width: 700px) {
+    .aroma-form { padding: 20px 16px; border-radius: 12px; }
+}
+@container (max-width: 640px) {
+    .af-head { flex-direction: column; gap: 14px; }
+    .af-brand strong { font-size: 1.5rem; }
+}
+@container (max-width: 480px) {
+    .af-half, .af-third { grid-column: span 6; }
+}
+@media print {
+    .aroma-form { border: 0; box-shadow: none; padding: 0; }
+}

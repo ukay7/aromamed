@@ -32,95 +32,197 @@
         }).join('');
     }
     async function refreshBootstrap() {
-        boot = await api('bootstrap');window.ClinicTheme.apply(boot.theme);$('#navigation').innerHTML=navHtml(boot.menu);$('#profile-name').textContent=boot.user.name;$('#profile-role').textContent=boot.user.role;
+        boot = await api('bootstrap');window.ClinicTheme.apply(boot.theme);document.querySelectorAll('.clinic-sidebar .brand-logo').forEach(img=>{if(img.getAttribute('src')!==boot.logo_url)img.src=boot.logo_url;});$('#navigation').innerHTML=navHtml(boot.menu);document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',!!current&&el.dataset.nav===current));$('#profile-name').textContent=boot.user.name;$('#profile-role').textContent=boot.user.role;
         document.querySelectorAll('.avatar:not(.client-avatar)').forEach(el=>el.textContent=initial(boot.user.name));
-        $('#clinic-location').textContent=boot.settings.location;$('#clinic-currency').textContent=`${boot.settings.currency} · Clinic workspace`;$('#footer-timezone').textContent=boot.settings.timezone;
-        $('#today-label').textContent=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:boot.settings.timezone}).format(new Date());
-        $('#branch-selector').innerHTML=(boot.user.is_org_owner?'<option value="all">All branches · Combined view</option>':'')+boot.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+        $('#footer-timezone').textContent=boot.settings.timezone;
+        $('#today-label').textContent=new Intl.DateTimeFormat('en-CA',{weekday:'short',month:'short',day:'numeric',timeZone:boot.settings.timezone}).format(new Date());
+        $('#branch-selector').innerHTML=(boot.user.is_org_owner?'<option value="all">All branches</option>':'')+boot.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
         $('#branch-selector').value=String(boot.selected_branch);
         document.querySelectorAll('a[href^="/book"]').forEach(link=>link.href=boot.booking_url);
     }
     async function navigate(module, push = true) {
-        const run=++navigationId;current=module;page=1;search='';if(calendar){calendar.destroy();calendar=null;}
+        const run=++navigationId;const profile=module==='clients'&&!push&&/^\/admin\/clients\/(\d+)$/.exec(location.pathname);if(profile&&window.ClinicPlus){current=module;return window.ClinicPlus.clientPage(Number(profile[1]),false);}current=module;page=1;search='';if(calendar){calendar.destroy();calendar=null;}
         if(push)history.pushState({module},'',`/admin/${module}`);
-        document.body.classList.remove('sidebar-open');window.scrollTo(0,0);document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===module));
-        const active=document.querySelector(`[data-nav="${CSS.escape(module)}"]`);let parent=active?.closest('.nav-children');while(parent){parent.hidden=false;parent=parent.parentElement.closest('.nav-children');}
+        document.body.classList.remove('sidebar-open');window.scrollTo(0,0);if($('#module-search').value){$('#module-search').value='';filterMenu('');}document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===module));
+        const active=document.querySelector(`[data-nav="${CSS.escape(module)}"]`);let parent=active?.closest('.nav-children');while(parent){parent.hidden=false;parent=parent.parentElement.closest('.nav-children');}active?.scrollIntoView({block:'nearest'});
         $('#breadcrumb').textContent=boot.modules[module]?.title || ({dashboard:'Overview',reports:'Reports & insights',settings:'Clinic settings',branches:'Organization & branches'}[module] || 'Workspace');
         $('#content').innerHTML='<div class="loading-state"><span class="spinner-border"></span><p>Loading your workspace…</p></div>';
         try {
             if(module==='dashboard') await dashboard(run);
             else if(module==='appointments') await calendarPage(run);
-            else if(module==='roles') await rolesPage(run);
+            else if(module==='roles'&&boot.modules.roles) await rolesPage(run);
             else if(module==='reports') await reportsPage(run);
             else if(module==='settings') await settingsPage(run);
             else if(module==='branches'&&boot.user.is_org_owner) await branchesPage(run);
+            else if(window.ClinicPlus?.pages[module]&&boot.modules[module]) await window.ClinicPlus.pages[module](run);
             else if(boot.modules[module]) await listPage(run);
             else $('#content').innerHTML=empty('This module is not available.','Your role may not have access. Choose a section from the sidebar.');
         }catch(error){if(run===navigationId)$('#content').innerHTML=empty('Unable to load this section.',error.message);}
     }
+    const clock = value => { const [h,m]=String(value).slice(-8).match(/\d{2}:\d{2}/)[0].split(':').map(Number); return `${h%12||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`; };
+    const minutes = value => { const [h,m]=String(value).split(/[ T]/).pop().split(':').map(Number); return h*60+m; };
+    const clockFromMinutes = total => `${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
+    let boardTimer;
     async function dashboard(run) {
         const d=await api('dashboard');if(run!==navigationId)return;
+        clearInterval(boardTimer);
         if(d.aggregate){aggregateDashboard(d);return;}
-        const stat=(label,value,note,ico,tone='')=>`<article class="stat-card ${tone}"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon(ico)}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${note}</div></article>`;
-        let stats='';if('appointments'in d.stats)stats+=stat('Appointments today',d.stats.appointments,`${d.stats.completed} completed · Your day, organized`,'calendar-alt');if('collected_cents'in d.stats)stats+=stat('Collected today',money(d.stats.collected_cents),'From your payment ledger','credit-card','lilac');if('clients'in d.stats)stats+=stat('Active clients',d.stats.clients,'Every client. One connected profile.','users','sand');if('outstanding_cents'in d.stats)stats+=stat('Outstanding balance',money(d.stats.outstanding_cents),'Across all open invoices','wallet','sage');
-        const bookings=d.appointments.length ? `<div class="table-responsive"><table class="table"><thead><tr><th>Time</th><th>Client & treatment</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>${d.appointments.map(a=>`<tr><td><strong>${esc(a.starts_at.slice(11,16))}</strong><small>${a.duration} min</small></td><td><div class="client-cell"><span class="avatar client-avatar">${esc(initial(a.client))}</span><span><strong>${esc(a.client)}</strong><small>${esc(a.service)}</small></span></div></td><td>${esc(a.practitioner)}</td><td>${badge(a.status)}</td><td><button class="icon-button" data-booking="${a.id}" aria-label="Open appointment">${icon('arrow-right')}</button></td></tr>`).join('')}</tbody></table></div>` : empty('A little breathing room.','No appointments scheduled for today.');
-        const max=Math.max(1,...d.week.map(x=>x.count));
-        const week=panel('Your week in appointments','A little perspective on the care you provide.',`<div class="chart-area" role="img" aria-label="${esc(d.week.map(x=>`${x.day}: ${x.count}`).join(', '))}">${d.week.map(x=>`<div class="chart-col"><b>${x.count}</b><div class="chart-bar" style="height:${Math.max(4,x.count/max*95)}px"></div><span>${esc(x.day)}</span></div>`).join('')}</div>`,'<span class="muted" style="font-size:10px">LAST 7 DAYS</span>');
-        const tasks=d.tasks.map(t=>`<div class="task-item"><span class="task-circle">${icon('circle')}</span><div><strong>${esc(t.title)}</strong><small>${esc(t.due_on)} · ${esc(title(t.priority))}</small></div></div>`).join('');
-        $('#content').innerHTML=heading('A beautiful day to care.','Everything you need for a thoughtful, well-run clinic.',newButton('appointments','New appointment'))+`<div class="stats-grid">${stats}</div><div class="dashboard-grid"><div>${boot.modules.appointments?panel('Today’s appointments','A little preparation. A seamless visit.',bookings+`<div class="table-footer"><span>${d.appointments.length} visits on today’s calendar</span><span>All times in ${esc(boot.settings.timezone)}</span></div>`,'<a href="/admin/appointments" data-route="appointments">Open calendar →</a>'):''}${d.week.length?week:''}</div><div class="dashboard-side"><section class="care-card"><span class="eyebrow">THE LITTLE THINGS MATTER</span><h2>A personal touch<br>makes all the difference.</h2><p>More time for your clients.<br>More room for great care.</p></section>${boot.modules.tasks?panel('On your radar','The next things that need a little care.',`<div class="task-list">${tasks || '<div class="task-item">You’re all caught up.</div>'}</div>${d.low_stock.length?`<div class="low-stock">${icon('box-open')} ${d.low_stock.length} products need a stock review</div>`:''}`,'<a href="/admin/tasks" data-route="tasks">All tasks →</a>'):''}</div></div>${d.services.length?panel('Care, in every form','Your active services, ready for the next visit.',`<div class="panel-body service-list">${d.services.map(s=>`<a class="service-tile" href="/admin/services" data-route="services">${icon('spa')}<strong>${esc(s.name)}</strong><small>${s.duration} min · ${money(s.price_cents)}</small></a>`).join('')}</div>`,'<a href="/admin/services" data-route="services">Service menu →</a>'):''}`;
-        rows=d.appointments;
+        const visits=d.appointments.filter(a=>!['cancelled','no_show'].includes(a.status));
+        const loadedAt=Date.now(), nowMinutes=()=>minutes(d.now)+Math.floor((Date.now()-loadedAt)/60000);
+        const greeting=nowMinutes()<720?'Good morning':nowMinutes()<1020?'Good afternoon':'Good evening';
+        const setupNeeded=d.setup&&(!d.setup.services||!d.setup.team||!d.setup.bookings);
+        const next=visits.find(a=>a.status==='confirmed'&&minutes(a.starts_at)>=nowMinutes());
+        const remaining=visits.filter(a=>a.status!=='completed').length;
+        let summary='Here is how the clinic looks today.';
+        if(setupNeeded&&!d.setup.bookings)summary='Finish these steps to start taking bookings.';
+        else if(boot.modules.appointments){
+            summary=!visits.length?'No visits are booked for today yet.':next?`${next.client} is next at ${clock(next.starts_at)} for ${next.service}.`:remaining?`${remaining} ${remaining===1?'visit is':'visits are'} still open for today.`:'All of today’s visits are complete.';
+        }
+        const day=new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric'}).format(new Date(`${d.date}T12:00`));
+        $('#content').innerHTML=`<div class="dash">
+            <header class="dash-head"><div><p class="dash-day">${esc(day)}</p><h1>${greeting}</h1><p class="dash-summary">${esc(summary)}</p></div>${setupNeeded&&!d.setup.services?'':newButton('appointments','New appointment')}</header>
+            ${setupNeeded?setupPanel(d.setup):''}
+            ${setupNeeded&&!d.setup.bookings?'':dashMetrics(d)}
+            ${d.team.length||visits.length?dayBoard(d,visits):''}
+            <div class="dash-columns">${boot.modules.appointments&&!(setupNeeded&&!d.setup.bookings)?visitList(d):''}${dashSide(d,setupNeeded)}</div>
+        </div>`;
+        rows=d.appointments.map(({client,service,practitioner,color,...a})=>({...a,client_id_label:client,service_id_label:service,staff_id_label:practitioner}));
+        bindBoard(d,nowMinutes);
+    }
+    function setupPanel(setup) {
+        const branch=boot.branches.find(b=>b.id===Number(boot.selected_branch));
+        const steps=[
+            [setup.services,'Add your treatments',setup.services?`${setup.services} treatments on the menu`:'Names, prices, session length and clean-up time',boot.user.is_org_owner?'<button class="btn btn-primary" data-load-prices>Load price list</button>':'<a class="btn btn-primary" href="/admin/services" data-route="services">Add treatments</a>'],
+            [setup.team,'Add your team',setup.team?`${setup.team} ${setup.team===1?'practitioner':'practitioners'} ready to book`:'Add a user and tick “Clients can book this person”','<a class="btn btn-primary" href="/admin/users" data-route="users">Add team</a>'],
+            [setup.bookings,'Take the first booking','Share the booking page, or book a client yourself',`<a class="btn btn-primary" href="${esc(boot.booking_url)}" target="_blank" rel="noopener">Open booking page</a>`],
+        ];
+        const current=steps.findIndex(([done])=>!done);
+        return `<section class="setup"><div class="setup-copy"><h2>Get ${esc(branch?.name||'your clinic')} ready for its first client</h2></div><ol class="setup-steps">${steps.map(([done,name,detail,action],i)=>`<li class="${done?'is-done':i===current?'is-current':''}"><span class="setup-mark">${done?icon('check'):i+1}</span><div><strong>${name}</strong><small>${esc(detail)}</small></div>${i===current?action:''}</li>`).join('')}</ol></section>`;
+    }
+    function dashMetrics(d) {
+        const cells=[], s=d.stats;
+        if('appointments'in s)cells.push(`<div class="metric"><span>Visits today</span><strong>${s.appointments}</strong><div class="metric-bar" role="img" aria-label="${s.completed} of ${s.appointments} completed"><i style="width:${s.appointments?s.completed/s.appointments*100:0}%"></i></div><small>${s.completed} completed</small></div>`);
+        if('collected_cents'in s)cells.push(`<div class="metric"><span>Collected today</span><strong>${money(s.collected_cents)}</strong><small>Cash taken today</small></div>`);
+        if('outstanding_cents'in s)cells.push(`<a class="metric" href="/admin/invoices" data-route="invoices"><span>Waiting to be paid</span><strong>${money(s.outstanding_cents)}</strong><small>${s.outstanding_cents>0?'See open invoices':'Every invoice is paid'}</small></a>`);
+        if('clients'in s)cells.push(`<a class="metric" href="/admin/clients" data-route="clients"><span>Active clients</span><strong>${s.clients}</strong><small>Open client list</small></a>`);
+        return cells.length?`<section class="metrics" aria-label="Today in numbers">${cells.join('')}</section>`:'';
+    }
+    function dayBoard(d,visits) {
+        const lanes=d.team.map(m=>({...m,visits:[]}));
+        visits.forEach(v=>{let lane=lanes.find(l=>l.id===v.staff_id);if(!lane){lane={id:v.staff_id,name:v.practitioner,color:v.color,specialty:'Not scheduled today',visits:[]};lanes.push(lane);}lane.visits.push(v);});
+        const starts=[...lanes.filter(l=>l.starts_at).map(l=>minutes(l.starts_at)),...visits.map(v=>minutes(v.starts_at))];
+        const ends=[...lanes.filter(l=>l.ends_at).map(l=>minutes(l.ends_at)),...visits.map(v=>minutes(v.occupied_until||v.ends_at))];
+        const from=Math.floor(Math.min(...starts)/60)*60, to=Math.ceil(Math.max(...ends)/60)*60, span=to-from;
+        const at=m=>((m-from)/span*100).toFixed(3)+'%', size=m=>(m/span*100).toFixed(3)+'%';
+        const hours=[];for(let h=from;h<to;h+=60)hours.push(`<span style="left:${at(h)}">${h/60%12||12}<small>${h<720?'am':'pm'}</small></span>`);
+        const canBook=boot.modules.appointments.can_create;
+        const block=v=>{const start=minutes(v.starts_at),buffer=Number(v.buffer)||0,total=Number(v.duration)+buffer;
+            return `<button class="visit is-${esc(v.status)}" data-booking="${v.id}" style="left:${at(start)};width:${size(total)};--lane:${esc(v.color)};--clean:${buffer/total*100}%" title="${esc(`${clock(v.starts_at)} · ${v.client} · ${v.service}\n${v.duration} min${buffer?` + ${buffer} min clean-up`:''}`)}" aria-label="${esc(`${clock(v.starts_at)}, ${v.client}, ${v.service}, ${title(v.status)}`)}"><span class="visit-full"><b>${esc(v.client)}</b><em>${esc(v.service)}</em></span><span class="visit-short">${esc(initial(v.client))}</span></button>`;};
+        return `<section class="board" aria-labelledby="board-title"><div class="board-head"><h2 id="board-title">Today by practitioner</h2><p class="board-key"><span><i class="key-clean"></i>Clean-up time</span><span><i class="key-break"></i>Break</span></p><a href="/admin/appointments" data-route="appointments">Open calendar</a></div>
+            <div class="board-scroll" tabindex="0" role="group" aria-label="Today’s schedule by practitioner"><div class="board-grid" data-board data-from="${from}" data-to="${to}" style="--hours:${span/60}">
+                <div class="board-hours"><span></span><div>${hours.join('')}</div></div>
+                ${lanes.map(l=>`<div class="lane"><div class="lane-name"><i style="background:${esc(l.color)}"></i><span><strong>${esc(l.name)}</strong><small>${esc(l.specialty)}</small></span></div><div class="lane-track${canBook?' can-book':''}" data-lane="${l.id}">
+                    ${l.starts_at&&minutes(l.starts_at)>from?`<span class="lane-off" style="left:0;width:${size(minutes(l.starts_at)-from)}"></span>`:''}${l.ends_at&&minutes(l.ends_at)<to?`<span class="lane-off" style="left:${at(minutes(l.ends_at))};right:0"></span>`:''}
+                    ${l.break_start&&l.break_end?`<span class="lane-break" style="left:${at(minutes(l.break_start))};width:${size(minutes(l.break_end)-minutes(l.break_start))}">Break</span>`:''}
+                    ${l.visits.map(block).join('')}${canBook?'<span class="lane-ghost" aria-hidden="true" hidden></span>':''}</div></div>`).join('')}
+                <div class="board-now" data-now hidden><span></span></div>
+            </div></div></section>`;
+    }
+    function bindBoard(d,nowMinutes) {
+        const board=$('[data-board]');if(!board)return;
+        const from=Number(board.dataset.from), to=Number(board.dataset.to), line=board.querySelector('[data-now]');
+        const place=()=>{const m=nowMinutes();line.hidden=m<from||m>to;line.style.setProperty('--at',(m-from)/(to-from));line.firstElementChild.textContent=clock(clockFromMinutes(m));};
+        place();boardTimer=setInterval(()=>{if(!board.isConnected)return clearInterval(boardTimer);place();},30000);
+        const scroller=board.parentElement;
+        if(!line.hidden&&scroller.scrollWidth>scroller.clientWidth)scroller.scrollLeft=Math.max(0,line.offsetLeft-scroller.clientWidth*.45);
+        board.querySelectorAll('.can-book').forEach(track=>{
+            const ghost=track.querySelector('.lane-ghost');
+            const slot=event=>{const box=track.getBoundingClientRect();return from+Math.floor((event.clientX-box.left)/box.width*(to-from)/15)*15;};
+            track.addEventListener('pointermove',event=>{const m=slot(event);ghost.hidden=event.pointerType==='touch'||event.target!==track||m<nowMinutes();ghost.style.left=(m-from)/(to-from)*100+'%';ghost.textContent='+ '+clock(clockFromMinutes(m));});
+            track.addEventListener('pointerleave',()=>{ghost.hidden=true;});
+            track.addEventListener('click',event=>{const m=slot(event);if(event.target!==track||m<nowMinutes())return;ghost.hidden=true;editRecord('appointments',{}, {staff_id:Number(track.dataset.lane),starts_at:`${d.date}T${clockFromMinutes(m)}`}).catch(e=>toast(e.message,true));});
+        });
+    }
+    function visitList(d) {
+        const list=d.appointments.map(a=>`<li><button class="visit-row is-${esc(a.status)}" data-booking="${a.id}"><time>${clock(a.starts_at)}<small>${a.duration} min</small></time><span class="visit-who"><strong>${esc(a.client)}</strong><small>${esc(a.service)} with ${esc(a.practitioner)}</small></span>${badge(a.status)}${icon('angle-right')}</button></li>`).join('');
+        return `<section class="dash-panel"><div class="dash-panel-head"><h2>Today’s visits</h2></div>${list?`<ul class="visit-list">${list}</ul>`:`<div class="dash-empty"><strong>Nothing booked for today</strong><p>New bookings from the website and the front desk show up here.</p></div>`}</section>`;
+    }
+    function dashSide(d,setupNeeded) {
+        const today=d.date;
+        const due=t=>t.due_on?(t.due_on.slice(0,10)<today?'<span class="is-late">Overdue</span>':t.due_on.slice(0,10)===today?'Due today':'Due '+esc(new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric'}).format(new Date(`${t.due_on.slice(0,10)}T12:00`)))):'No due date';
+        const tasks=d.low_stock.length?`<section class="dash-panel"><div class="dash-panel-head"><h2>Stock</h2><a href="/admin/products" data-route="products">Products</a></div><a class="stock-note" href="/admin/products" data-route="products">${icon('box-open')}<span>${d.low_stock.length===1?`${esc(d.low_stock[0].name)} is running low`:`${d.low_stock.length} products are running low`}</span></a></section>`:'';
+        const max=Math.max(1,...d.week.map(x=>x.count)), total=d.week.reduce((sum,x)=>sum+x.count,0);
+        const week=d.week.length&&total?`<section class="dash-panel"><div class="dash-panel-head"><h2>Last 7 days</h2><span>${total} visits</span></div><div class="week" role="img" aria-label="${esc(d.week.map(x=>`${x.day}: ${x.count}`).join(', '))}">${d.week.map(x=>`<div class="${x.date===today?'is-today':''}"><b>${x.count}</b><i style="height:${x.count/max*100}%"></i><span>${esc(x.day)}</span></div>`).join('')}</div></section>`:'';
+        const calls=window.ClinicPlus&&d.follow_ups?window.ClinicPlus.dashCalls(d):'';
+        return tasks||week||calls?`<div class="dash-side">${calls}${tasks}${week}</div>`:'';
     }
     function subnav(module) { return `<div class="subnav">${Object.entries(boot.modules).filter(([,d])=>d.parent===module).map(([k,d])=>`<a href="/admin/${k}" data-route="${k}">${esc(d.title)}</a>`).join('')}</div>`; }
     function display(row,key,definition={}) {
         if(key.endsWith('_cents'))return esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:row.currency||boot.settings.currency}).format(Number(row[key]||0)/100));
         if(key==='status'||key==='priority')return badge(row[key]);
+        if(key==='image_path')return row[key]?`<img class="thumb" src="/${esc(row[key])}" alt="">`:'<span class="thumb is-empty">'+icon('image')+'</span>';
         if(key==='photo')return `<a href="/api/photos/${row.id}/file" target="_blank" rel="noopener">Open private file ↗</a>`;
+        if(key==='bookable')return row.takes_bookings?'Yes':'No';
         if(row[key+'_label'])return esc(row[key+'_label']);
         if(definition.fields?.[key]?.type==='checkbox'||typeof row[key]==='boolean')return row[key]?'Yes':'No';
+        if(key==='working_days'&&Array.isArray(row[key]))return esc(row[key].map(day=>weekdays[day].slice(0,3)).join(', '));
+        if(key==='done_by')return row.done_by?.length?esc(row.done_by.join(', ')):'<span class="nobody">No one yet</span>';
         if(Array.isArray(row[key]))return esc(row[key].join(', '));
         return esc(row[key]??'—');
     }
     function columns(module) {
-        const custom={invoices:['number','client_id','total_cents','paid_cents','balance_cents','status'],client_packages:['client_id','package_id','sessions_total','sessions_used','expires_on'],products:['name','sku','price_cents','stock','reorder_level','status'],appointments:['starts_at','client_id','service_id','staff_id','status'],treatment_records:['appointment_id','assessment','follow_up_on','status'],consents:['client_id','appointment_id','form_template_id','signed_name','signed_at'],stock_movements:['product_id','quantity','reason','batch','expires_on'],message_outbox:['client_id','channel','subject','status','created_at'],audit_logs:['user_id','action','entity','entity_id','created_at'],memberships:['client_id','membership_plan_id','starts_on','expires_on','status'],photos:['client_id','caption','stage','taken_on','photo'],campaigns:['name','channel','audience','scheduled_at','status'],services:['name','category_id','duration','price_cents','status'],staff:['name','specialty','starts_at','ends_at','status']};
-        return custom[module] || Object.keys(boot.modules[module].fields).filter(k=>!['password','content','body','notes','description','benefits','staff_ids'].includes(k)).slice(0,5);
+        const custom={invoices:['number','client_id','total_cents','paid_cents','balance_cents','status'],client_packages:['client_id','package_id','sessions_total','sessions_used','expires_on'],products:['image_path','name','sku','price_cents','stock','status'],service_categories:['image_path','name','color'],follow_ups:['due_on','client_id','service_id','reason','assigned_to','status'],gift_cards:['code','recipient_name','kind','balance_cents','expires_on','status'],orders:['number','client_id','total_cents','created_at','status'],appointments:['starts_at','client_id','service_id','staff_id','status'],treatment_records:['appointment_id','assessment','follow_up_on','status'],consents:['client_id','appointment_id','form_template_id','signed_name','signed_at'],stock_movements:['product_id','quantity','reason','batch','expires_on'],message_outbox:['client_id','channel','subject','status','created_at'],audit_logs:['user_id','action','entity','entity_id','created_at'],memberships:['client_id','membership_plan_id','starts_on','expires_on','status'],photos:['client_id','caption','stage','taken_on','photo'],campaigns:['name','channel','audience','scheduled_at','status'],services:['image_path','name','category_id','duration','price_cents','done_by','status'],users:['name','email','role_id','active','bookable']};
+        return custom[module] || Object.keys(boot.modules[module].fields).filter(k=>!['password','content','body','notes','description','benefits'].includes(k)).slice(0,5);
     }
     function rowActions(module,row) {
-        let html=`<button class="btn btn-light btn-sm" data-detail="${row.id}">View</button>`;const d=boot.modules[module];
-        if(module==='invoices')return `<button class="btn btn-light btn-sm" data-invoice="${row.id}">Invoice</button>${d.can_edit?` <button class="btn btn-primary btn-sm" data-payment="${row.id}">Payment</button>`:''}`;
-        if(module==='clients')html=`<button class="btn btn-light btn-sm" data-client="${row.id}">Profile</button>`;
-        if(d.can_edit&&!d.immutable&&!d.readonly&&!(module==='treatment_records'&&row.status==='finalized')&&!(module==='users'&&row.is_org_owner))html+=` <button class="icon-button" data-edit="${row.id}" aria-label="Edit record">${icon('pen')}</button>`;
-        if(module==='campaigns'&&d.can_edit&&row.status==='draft')html+=` <button class="btn btn-light btn-sm" data-prepare="${row.id}">Prepare</button>`;
-        if(module==='leads'&&d.can_edit&&boot.modules.clients?.can_create&&!row.client_id)html+=` <button class="btn btn-light btn-sm" data-convert="${row.id}">Convert</button>`;
-        if(module==='waitlist'&&boot.modules.appointments?.can_create&&['waiting','contacted'].includes(row.status))html+=` <button class="btn btn-light btn-sm" data-waitlist="${row.id}">Book visit</button>`;
-        return html;
+        const d=boot.modules[module],actions=[];
+        const add=(key,hint,glyph,state='')=>actions.push(`<button type="button" class="row-action ${state}" data-${key}="${row.id}" data-hint="${esc(hint)}" aria-label="${esc(row.name?`${hint}: ${row.name}`:hint)}">${icon(glyph)}</button>`);
+        if(module==='invoices'){add('invoice','Open invoice','file-invoice-dollar');if(d.can_edit)add('payment','Take payment','cash-register');}
+        else {
+            if(module==='clients')add('client','Open profile','eye');else add('detail','View details','eye');
+            if(d.can_edit&&!d.immutable&&!d.readonly&&!(module==='treatment_records'&&row.status==='finalized')&&!(module==='users'&&!row.can_change))add('edit','Edit','pen');
+            if(module==='users'&&d.can_edit&&row.bookable)add('hours',row.has_profile?'Services & hours':'Add services & hours','clock',row.has_profile?'':'is-needed');
+            if(module==='campaigns'&&d.can_edit&&row.status==='draft')add('prepare','Prepare messages','paper-plane');
+            if(module==='leads'&&d.can_edit&&boot.modules.clients?.can_create&&!row.client_id)add('convert','Make this lead a client','user-plus');
+            if(module==='waitlist'&&boot.modules.appointments?.can_create&&['waiting','contacted'].includes(row.status))add('waitlist','Book visit','calendar-plus');
+            if(d.can_delete)add('delete','Delete','trash-alt','is-danger');
+        }
+        return `<div class="row-actions">${actions.join('')}</div>`;
     }
     async function listPage(run = navigationId) {
         const module=current,d=boot.modules[module];
-        $('#content').innerHTML=heading(d.title,({clients:'One connected record for every client.',services:'Your treatments, timing, pricing and eligible practitioners.',products:'Know what’s in stock. Keep every movement accounted for.',invoices:'Connected invoices, payments and outstanding balances.',treatment_records:'Document care, preserve history, and follow through.',menu_items:'A permission-aware navigation tree, organized your way.'}[module] || 'Connected records. Clear history. Everything in its place.'),!d.readonly?newButton(module,module==='invoices'?'Create invoice':'Add '+(module==='clients'?'client':'record')):'')+subnav(module)+(module==='campaigns'||module==='message_outbox'?'<div class="note-banner">Messages are prepared locally. Email, SMS and WhatsApp delivery require a connected provider.</div>':'')+`<div class="toolbar"><input id="record-search" class="form-control toolbar-search" type="search" placeholder="Search ${esc(d.title.toLowerCase())}…" value="${esc(search)}" aria-label="Search records"><span class="muted" id="result-count"></span></div><section class="panel" id="record-list"><div class="loading-state">Loading records…</div></section>`;
+        $('#content').innerHTML=heading(d.title,({clients:'One connected record for every client.',services:'Your treatments, timing, prices and who can do them.',products:'Know what’s in stock. Keep every movement accounted for.',invoices:'Connected invoices, payments and outstanding balances.',treatment_records:'Document care, preserve history, and follow through.',menu_items:'A permission-aware navigation tree, organized your way.',users:'Who can sign in, what they can open, and who clients can book.'}[module] || 'Connected records. Clear history. Everything in its place.'),!d.readonly?newButton(module,module==='invoices'?'Create invoice':'Add '+(recordNames[module]||'record')):'')+subnav(module)+(module==='campaigns'||module==='message_outbox'?'<div class="note-banner">Messages are prepared locally. Email, SMS and WhatsApp delivery require a connected provider.</div>':'')+`<div class="toolbar"><input id="record-search" class="form-control toolbar-search" type="search" placeholder="Search ${esc(d.title.toLowerCase())}…" value="${esc(search)}" aria-label="Search records"><span class="muted" id="result-count"></span></div><section class="panel" id="record-list"><div class="loading-state">Loading records…</div></section>`;
         await loadRows(run);
     }
     async function loadRows(run = navigationId) {
         const module=current;const result=await api(`modules/${module}?page=${page}&search=${encodeURIComponent(search)}`);if(run!==navigationId||module!==current)return;rows=result.rows;
+        $('#unlinked')?.remove();if(result.unlinked?.length)$('.toolbar').insertAdjacentHTML('beforebegin',`<div class="note-banner" id="unlinked">Clients can book <strong>${esc(result.unlinked.join(', '))}</strong>, but there is no user with that name. Add a user with the same name to manage their services and hours.</div>`);
         $('#result-count').textContent=`${result.total} records`;const d=boot.modules[module], cols=columns(module);
-        $('#record-list').innerHTML=(rows.length?`<div class="table-responsive"><table class="table"><thead><tr>${cols.map(k=>`<th>${esc(d.fields[k]?.label||title(k.replace(/_cents$/,'').replace(/_id$/,'')))}</th>`).join('')}<th>Actions</th></tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(k=>`<td>${display(r,k,d)}</td>`).join('')}<td style="white-space:nowrap">${rowActions(module,r)}</td></tr>`).join('')}</tbody></table></div>`:empty())+`<div class="table-footer"><span>Page ${result.page} of ${result.last_page}</span><div><button class="btn btn-light btn-sm" data-page="${page-1}" ${page<=1?'disabled':''}>← Previous</button> <button class="btn btn-light btn-sm" data-page="${page+1}" ${page>=result.last_page?'disabled':''}>Next →</button></div></div>`;
+        $('#record-list').innerHTML=(rows.length?`<div class="table-responsive"><table class="table"><thead><tr>${cols.map(k=>`<th>${esc((module==='users'&&{role_id:'User type',bookable:'Clients can book'}[k])||extraLabels[k]||d.fields[k]?.label||title(k.replace(/_cents$/,'').replace(/_id$/,'')))}</th>`).join('')}<th>Actions</th></tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(k=>`<td>${display(r,k,d)}</td>`).join('')}<td>${rowActions(module,r)}</td></tr>`).join('')}</tbody></table></div>`:empty())+`<div class="table-footer"><span>Page ${result.page} of ${result.last_page}</span><div><button class="btn btn-light btn-sm" data-page="${page-1}" ${page<=1?'disabled':''}>← Previous</button> <button class="btn btn-light btn-sm" data-page="${page+1}" ${page>=result.last_page?'disabled':''}>Next →</button></div></div>`;
     }
     function openDialog(name,html) { $('#editor-title').textContent=name;$('#editor-body').innerHTML=html;if(!$('#editor').open)$('#editor').showModal();$('#editor-body').scrollTop=0; }
     function closeDialog() { $('#editor').close(); }
+    const extraLabels={done_by:'Who does it',image_path:'Picture',stock:'In stock',number:'Order',created_at:'Placed',balance_cents:'Balance',recipient_name:'For',code:'Code'};
+    const recordNames={clients:'client',users:'user',services:'treatment',service_categories:'category',form_templates:'consent form',consents:'signed consent',products:'product',suppliers:'supplier',packages:'package',rooms:'room',payment_methods:'payment method',staff:'practitioner'};
     function formFooter(label='Save record') { return `<div class="form-actions"><button type="button" class="btn btn-light" data-close>Cancel</button><button class="btn btn-primary" type="submit">${esc(label)} →</button></div>`; }
     function detailHtml(record, definition = {}) {
-        return `<div class="detail-grid">${Object.entries(record).filter(([k])=>!k.endsWith('_label')&&!['path','request_id','password','remember_token','staff_ids'].includes(k)).map(([k,v])=>`<div class="detail-item"><small>${esc(definition.fields?.[k]?.label||title(k.replace(/_cents$/,'').replace(/_id$/,'')))}</small><span>${display(record,k,definition)}</span></div>`).join('')}</div>`;
+        return `<div class="detail-grid">${Object.entries(record).filter(([k])=>!k.endsWith('_label')&&!['path','request_id','password','remember_token','branch_id'].includes(k)).map(([k,v])=>`<div class="detail-item"><small>${esc(definition.fields?.[k]?.label||extraLabels[k]||title(k.replace(/_cents$/,'').replace(/_id$/,'')))}</small><span>${display(record,k,definition)}</span></div>`).join('')}</div>`;
     }
+    const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
     function fieldHtml(key, field, value) {
-        const required=field.rules.includes('required')||field.rules.includes('accepted'), type=field.type;let input='',attributes=`name="${key}" id="field-${key}" ${required?'required':''}`;
+        const required=field.rules.includes('required')||field.rules.includes('accepted'), type=field.type,note=field.hint?`<small class="field-note" id="note-${key}">${esc(field.hint)}</small>`:'';let input='',attributes=`name="${key}" id="field-${key}" ${required?'required':''} ${note?`aria-describedby="note-${key}"`:''}`;
+        if(type==='checkbox'&&note)return `<label class="check-label full is-choice"><input type="checkbox" ${attributes} value="1" ${value?'checked':''}><span>${esc(field.label)}${note}</span></label>`;
         if(type==='checkbox')return `<label class="check-label"><input type="checkbox" ${attributes} value="1" ${value?'checked':''}>${esc(field.label)}</label>`;
+        if(type==='image'){const current=value?'/'+String(value).replace(/^\//,''):'';return `<div class="full image-field"><span>${esc(field.label)}</span><div class="image-pick"><span class="image-now">${current?`<img src="${esc(current)}" alt="">`:icon('image')}</span><div><input class="form-control" type="file" name="${key}" id="field-${key}" accept="image/jpeg,image/png,image/webp" ${note?`aria-describedby="note-${key}"`:''}>${current?'<label class="check-line"><input type="checkbox" name="remove_image" value="1"> Remove this picture</label>':''}${note}</div></div></div>`;}
+        if(type==='signature')return `<div class="full sign-field"><span>${esc(field.label)} <b class="muted">*</b></span><signature-pad name="${key}" signer="signed_name"></signature-pad></div>`;
         if(type==='textarea')input=`<textarea class="form-control" ${attributes}>${esc(value||'')}</textarea>`;
-        else if(type==='reference'||type==='multireference')input=`<input class="form-control reference-search" type="search" placeholder="Search options…" data-reference="${key}" aria-label="Search ${esc(field.label)}"><select class="form-control" ${attributes} ${type==='multireference'?'multiple size="4"':''}><option value="">Select…</option></select>`;
-        else if(type==='select'||type==='multiselect')input=`<select class="form-control" ${attributes} ${type==='multiselect'?'multiple size="4"':''}>${field.options.map(option=>`<option value="${esc(option)}" ${(Array.isArray(value)?value.map(String).includes(String(option)):String(value)===String(option))?'selected':''}>${esc(title(option))}</option>`).join('')}</select>`;
+        else if(type==='reference'||type==='multireference')input=`<select class="form-control" data-remote ${attributes} ${type==='multireference'?'multiple size="4"':''}><option value="">Select…</option></select>`;
+        else if(type==='select'||type==='multiselect')input=`<select class="form-control" ${attributes} ${type==='multiselect'?'multiple size="4"':''}>${field.options.map(option=>`<option value="${esc(option)}" ${(Array.isArray(value)?value.map(String).includes(String(option)):String(value)===String(option))?'selected':''}>${esc(key==='working_days'?weekdays[option]:title(option))}</option>`).join('')}</select>`;
         else { if(type==='money'&&value!==undefined)value=Number(value)/100;if(type==='datetime-local')value=value?dateTime(value):(required?dateTime():'');if(type==='time'&&value)value=String(value).slice(0,5);if(type==='password')value='';input=`<input class="form-control" ${attributes} type="${type==='money'?'number':type}" ${type==='money'?'step="0.01" min="0"':''} ${type==='file'?'accept="image/jpeg,image/png,image/webp,application/pdf"':`value="${esc(value??(type==='color'?'#739d92':''))}"`}>`; }
-        return `<label class="${type==='textarea'?'full':''}" for="field-${key}">${esc(field.label)}${required?' <span class="muted">*</span>':''}${input}</label>`;
+        return `<label class="${type==='textarea'?'full':''}" for="field-${key}">${esc(field.label)}${required?' <span class="muted">*</span>':''}${input}${note}</label>`;
     }
     async function fillReference(module,key,value,term='') {
-        const select=$(`#field-${key}`);if(!select)return;const choices=await api(`modules/${module}/lookup/${key}?search=${encodeURIComponent(term)}&ids=${encodeURIComponent([value].flat().filter(Boolean).join(','))}`);if(!select.isConnected)return;
+        const select=$(`#field-${key}`);if(!select)return;select.dataset.term=term;const client=key==='appointment_id'&&module!=='appointments'?($('#field-client_id')?.value||''):'';const choices=await api(`modules/${module}/lookup/${key}?search=${encodeURIComponent(term)}&ids=${encodeURIComponent([value].flat().filter(Boolean).join(','))}${client?`&client=${encodeURIComponent(client)}`:''}`);if(!select.isConnected||select.dataset.term!==term)return;
         const selected=Array.isArray(value)?value.map(String):[String(value??'')];select.innerHTML=(!select.multiple?'<option value="">Select…</option>':'')+choices.map(o=>`<option value="${o.id}" ${selected.includes(String(o.id))?'selected':''}>${esc(o.label)}</option>`).join('');
     }
     async function editRecord(module,record={},defaults={}) {
@@ -128,54 +230,298 @@
         const d=boot.modules[module];if(!d)throw new Error('You do not have access to this module.');
         const values={status:'active',duration:60,buffer:10,online_booking:1,active:1,working_days:['1','2','3','4','5','6'],starts_on:dateOnly(),taken_on:dateOnly(),due_on:dateOnly(),...defaults,...record};
         if(module==='appointments'&&!record.id)values.status='confirmed';if(module==='tasks'&&!record.id)values.status='open';if(module==='treatment_records'&&!record.id)values.status='draft';if(module==='waitlist'&&!record.id)values.status='waiting';
-        openDialog(`${record.id?'Edit':'New'} ${d.title.toLowerCase()}`,`<form id="record-form"><div class="form-error" role="alert"></div><div class="form-grid">${Object.entries(d.fields).map(([key,f])=>fieldHtml(key,module==='users'&&key==='password'&&!record.id?{...f,label:'Password (at least 12 characters)',rules:'required|string|min:12'}:f,values[key])).join('')}</div>${module==='consents'?'<p class="form-hint">The exact form text and version are stored with this acknowledgement. Record only an acknowledgement actually given by the client.</p>':''}${module==='appointments'?'<p class="form-hint">Availability includes working hours, breaks, practitioner, client, room and device conflicts. Completing a visit requires a finalized treatment record and any required consent.</p>':''}${formFooter()}</form>`);
+        openDialog(`${record.id?'Edit':'New'} ${recordNames[module]||d.title.toLowerCase()}`,`<form id="record-form"><div class="form-error" role="alert"></div><div class="form-grid">${Object.entries(d.fields).map(([key,f])=>fieldHtml(key,module==='users'&&key==='password'&&!record.id?{...f,label:'Password (at least 12 characters)',rules:'required|string|min:12'}:f,values[key])).join('')}</div>${module==='consents'?'<p class="form-hint">The exact form text and version are stored with this acknowledgement. Record only an acknowledgement actually given by the client.</p>':''}${module==='appointments'?'<p class="form-hint">Availability includes working hours, breaks, practitioner, client, room and device conflicts. Completing a visit requires a finalized treatment record and any required consent.</p>':''}${module==='appointments'&&!record.id?['waitlist_id','follow_up_id'].filter(k=>values[k]).map(k=>`<input type="hidden" name="${k}" value="${esc(values[k])}">`).join(''):''}${formFooter('Save '+(recordNames[module]||'record'))}</form>`);
         const form=$('#record-form'),requestId=crypto.randomUUID();form.querySelector('[type=submit]').disabled=true;
         await Promise.all(Object.entries(d.fields).filter(([,f])=>f.source).map(([key])=>fillReference(module,key,values[key])));
-        form.querySelectorAll('[data-reference]').forEach(el=>{let timer;el.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>fillReference(module,el.dataset.reference,Array.from($(`#field-${el.dataset.reference}`).selectedOptions).map(o=>o.value),el.value).catch(e=>toast(e.message,true)),300);});});
-        if(module==='appointments')await linkBookingForm(values);
+        const clientPick=form.querySelector('#field-client_id');if(module!=='appointments'&&clientPick&&form.querySelector('#field-appointment_id')){if(clientPick.value)await fillReference(module,'appointment_id',values.appointment_id);clientPick.addEventListener('change',()=>fillReference(module,'appointment_id',form.querySelector('#field-appointment_id').value).catch(error=>toast(error.message,true)));}
+        form.querySelectorAll('select[data-remote]').forEach(select=>select.addEventListener('pick:search',e=>fillReference(module,select.name,Array.from(select.selectedOptions).map(o=>o.value),e.detail).catch(error=>toast(error.message,true))));
+        if(module==='appointments')await linkBookingForm(values);if(module==='users')linkUserForm(form,record);if(module==='services')await linkTreatmentForm(form,record);if(module==='consents')await linkConsentForm(form);
         form.addEventListener('submit',async event=>{
             event.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;form.querySelector('.form-error').textContent='';
             try {
                 const data=new FormData(form);Object.entries(d.fields).forEach(([key,f])=>{if(f.type==='checkbox')data.set(key,form.elements[key].checked?'1':'0');if(['multiselect','multireference'].includes(f.type)){const vals=Array.from(form.elements[key].selectedOptions).map(o=>o.value);data.delete(key);vals.forEach(v=>data.append(key+'[]',v));}});
                 data.set('request_id',requestId);if(record.id)data.set('_method','PUT');
-                const result=await api(`modules/${module}${record.id?'/'+record.id:''}`,{method:'POST',body:data});closeDialog();toast(result.message);bookingOptions=null;if(['menu_items','users'].includes(module))await refreshBootstrap();await reloadCurrent();
+                const result=await api(`modules/${module}${record.id?'/'+record.id:''}`,{method:'POST',body:data});const person=module==='users'&&form.elements.bookable.checked&&!record.has_profile?result.id:null;
+                if(!person)closeDialog();toast(result.message);bookingOptions=null;if(['menu_items','users'].includes(module))await refreshBootstrap();await reloadCurrent();if(person)await hoursForm(person);
             }catch(error){form.querySelector('.form-error').textContent=error.message;submit.disabled=false;}
         });
         form.dataset.ready='true';form.querySelector('[type=submit]').disabled=false;
+    }
+    function workingDays(days) {
+        const list=[...days].sort((a,b)=>a-b),short=list.map(day=>weekdays[day].slice(0,3));
+        if(list.length===7)return 'Every day';
+        return list.length>2&&list.every((day,i)=>!i||day===list[i-1]+1)?`${short[0]} to ${short.at(-1)}`:short.join(', ');
+    }
+    async function userDetail(user) {
+        const d=boot.modules.users,p=user.bookable&&user.has_profile?await api(`booking-profiles/${user.id}`):null;
+        const facts=items=>`<dl class="booking-facts">${items.map(([name,value])=>`<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+        const account=[['Email',user.email],['Phone',user.phone||'Not added'],['Active',user.active?'Yes':'No'],['Clients can book',user.takes_bookings?'Yes':'No'],['Organization',user.organization_id_label]];
+        const work=p?`${facts([['Working days',workingDays(p.working_days)],['Working hours',`${clock(p.starts_at)} to ${clock(p.ends_at)}`],['Break',p.break_start?`${clock(p.break_start)} to ${clock(p.break_end)}`:'No break']])}
+            <div class="user-does">${p.categories.filter(c=>c.selected).map(c=>`<section><h4><i style="background:${esc(c.color)}"></i>${esc(c.name)}</h4><ul>${c.services.filter(s=>s.selected).map(s=>`<li>${esc(s.name)}</li>`).join('')}</ul></section>`).join('')}</div>`
+            :user.bookable?'<p class="list-note">Services and hours are not filled in yet, so clients cannot book this person.</p>':'';
+        openDialog(user.name,`<p class="user-type">${esc(user.role_id_label)}</p>${facts(account)}${work}<div class="form-actions">${d.can_edit&&user.bookable?`<button type="button" class="btn btn-light" data-hours="${user.id}">Services & hours</button>`:''}${d.can_edit&&user.can_change?`<button type="button" class="btn btn-primary" data-edit="${user.id}">Edit user</button>`:'<button type="button" class="btn btn-light" data-close>Close</button>'}</div>`);
+    }
+    function linkUserForm(form,record) {
+        const {bookable,role_id:type,active}=form.elements,label=bookable.closest('label'),submit=form.querySelector('[type=submit]'),upcoming=Number(record.upcoming_bookings||0);
+        let chosen=!!record.id;
+        label.classList.add('full','is-choice');label.insertAdjacentHTML('afterend','<p class="full choice-note" role="status"></p>');
+        const note=form.querySelector('.choice-note');
+        const update=()=>{
+            const next=bookable.checked&&!record.has_profile,stops=upcoming&&!(bookable.checked&&active.checked);
+            note.textContent=stops?`${upcoming} upcoming ${upcoming===1?'booking stays':'bookings stay'} on the calendar. No new ones will be taken.`:next?'Next, you choose their treatments and working hours.':'';
+            note.classList.toggle('is-warning',!!stops);submit.textContent=next?'Save and continue →':'Save user →';
+        };
+        type.addEventListener('change',()=>{if(!chosen)bookable.checked=/doctor|practitioner/i.test(type.selectedOptions[0]?.textContent||'');update();});
+        bookable.addEventListener('change',()=>{chosen=true;update();});active.addEventListener('change',update);update();
+    }
+    async function linkTreatmentForm(form,record) {
+        const {category_id:category,duration,buffer,price_cents:price,requires_consent:consent,booking_consent_template_id:template}=form.elements;
+        const noForms=template.options.length<2,hints=boot.modules.services.fields,people=record.done_by||[];
+        const say=(key,text,warning=false)=>{const note=$(`#note-${key}`);note.innerHTML=text||esc(hints[key].hint);note.classList.toggle('is-warning',warning);};
+        const showTime=()=>{const work=Number(duration.value),clean=Number(buffer.value);say('buffer',work&&clean?`The calendar is blocked for ${work+clean} minutes: ${work} treatment + ${clean} clean-up.`:'');};
+        const showForms=()=>{
+            say('requires_consent',noForms&&consent.checked?'You have no consent forms yet. Create one under Forms & consent first, or these visits cannot be completed.':'',noForms&&consent.checked);
+            say('booking_consent_template_id',noForms?'You have no consent forms yet. Create one under Forms & consent and it will show here.':'');
+        };
+        const where=boot.modules.users?.can_edit?'<a href="/admin/users" target="_blank" rel="noopener">Users</a> → Services & hours':'Users → Services & hours (ask a manager)';
+        const steps=people.length?`To change this, open ${where}.`:`${record.id?'Open':'After saving, open'} ${where} and tick it for each person who does it. Until then clients cannot book it.`;
+        price.closest('label').insertAdjacentHTML('afterend',`<div class="people-line"><span>Who does it</span><p class="${people.length?'':'is-empty'}">${people.length?esc(people.join(', ')):'No one yet'}</p><small class="field-note">${steps}</small></div>`);
+        [duration,buffer].forEach(input=>input.addEventListener('input',showTime));consent.addEventListener('change',showForms);
+        showTime();showForms();
+    }
+    async function linkConsentForm(form) {
+        const template=form.elements.form_template_id,{rows:forms}=await api('modules/form_templates?per_page=500');
+        template.closest('label').insertAdjacentHTML('afterend','<div class="full consent-terms" tabindex="0" hidden></div>');
+        const terms=form.querySelector('.consent-terms'),show=()=>{const chosen=forms.find(f=>String(f.id)===template.value);terms.hidden=!chosen;terms.textContent=chosen?.content||'';};
+        if(!template.value&&template.options.length===2){template.selectedIndex=1;template.dispatchEvent(new Event('change',{bubbles:true}));}
+        template.addEventListener('change',show);show();
+    }
+    function consentDetail(consent) {
+        const signed=new Date(consent.signed_at.replace(' ','T')).toLocaleString('en-CA',{day:'numeric',month:'long',year:'numeric',hour:'numeric',minute:'2-digit'});
+        const booking=consent.appointment_id?`AM-${String(consent.appointment_id).padStart(6,'0')}, ${(consent.appointment_id_label||'').split(' · ')[2]||''}`.replace(/, $/,''):'Not linked to a booking';
+        const facts=[['Client',consent.client_id_label],['Booking',booking],['Signed',`${signed}, ${consent.recorded_by?'at the clinic':'online'}`],['Form version',consent.version]];
+        openDialog(consent.form_template_id_label,`<dl class="booking-facts consent-facts">${facts.map(([name,value])=>`<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+            <div class="consent-terms" tabindex="0">${esc(consent.template_snapshot)}</div>${consent.responses?`<div class="consent-answers"><h4>Client’s answers</h4><p>${esc(consent.responses)}</p></div>`:''}
+            <div class="consent-sign">${consent.signature?`<signature-ink ink="${esc(consent.signature)}" label="Signature of ${esc(consent.signed_name)}"></signature-ink>`:'<p class="list-note">Signed with a typed name only. This consent was recorded before drawn signatures.</p>'}<strong>${esc(consent.signed_name)}</strong></div>
+            <div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button></div>`);
+    }
+    async function hoursForm(id) {
+        const p=await api(`booking-profiles/${id}`);
+        if(!p.categories.length)return openDialog(`Services & hours for ${p.name}`,`<p class="list-intro">Treatments are grouped in categories, such as Skin or Laser. Add your first category, then come back to choose what <strong>${esc(p.name)}</strong> does.</p><div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button>${boot.modules.service_categories?.can_create?'<button type="button" class="btn btn-primary" data-route="service_categories">Open categories</button>':''}</div>`);
+        const time=(key,label,required=true)=>`<label>${label}<input class="form-control" type="time" name="${key}" value="${esc(p[key])}" ${required?'required':''}></label>`;
+        openDialog(`Services & hours for ${p.name}`,`<form id="hours-form"><div class="form-error" role="alert"></div>
+            <fieldset class="hours-part"><legend>Specialty</legend><p>Tick a category to include all its treatments. Open it to remove any they do not do.</p>
+                <ul class="does">${p.categories.map(c=>`<li data-group="${c.id}"><div class="does-row"><label class="check-line"><input type="checkbox" data-category value="${c.id}" ${c.selected?'checked':''}><i style="background:${esc(c.color)}"></i>${esc(c.name)}</label>${c.services.length?`<button type="button" class="does-more" aria-expanded="false" aria-controls="does-${c.id}"><span></span>${icon('angle-down')}</button>`:'<small>No treatments yet</small>'}</div>
+                    ${c.services.length?`<div class="does-list" id="does-${c.id}" hidden>${c.services.map(s=>`<label class="check-line"><input type="checkbox" data-service value="${s.id}" ${s.selected?'checked':''}>${esc(s.name)}</label>`).join('')}</div>`:''}</li>`).join('')}</ul></fieldset>
+            <fieldset class="hours-part"><legend>Working days</legend><div class="days">${weekdays.map((day,i)=>`<label><input type="checkbox" name="day" value="${i}" ${p.working_days.includes(i)?'checked':''} aria-label="${day}"><span aria-hidden="true">${day.slice(0,3)}</span></label>`).join('')}</div></fieldset>
+            <div class="hours-times">${time('starts_at','Work starts')}${time('ends_at','Work ends')}${time('break_start','Break starts',false)}${time('break_end','Break ends',false)}<label>Calendar colour<input class="form-control" type="color" name="color" value="${esc(p.color)}"></label></div>
+            ${formFooter('Save')}</form>`);
+        const form=$('#hours-form'),picked=selector=>Array.from(form.querySelectorAll(selector+':checked')).map(el=>Number(el.value));
+        const count=group=>{const all=group.querySelectorAll('[data-service]'),on=group.querySelectorAll('[data-service]:checked').length,label=group.querySelector('.does-more span');if(label)label.textContent=on?`${on} of ${all.length} treatments`:`${all.length} ${all.length===1?'treatment':'treatments'}`;};
+        form.querySelectorAll('[data-group]').forEach(group=>{
+            const category=group.querySelector('[data-category]'),services=Array.from(group.querySelectorAll('[data-service]')),more=group.querySelector('.does-more');
+            category.addEventListener('change',()=>{services.forEach(s=>{s.checked=category.checked;});count(group);});
+            services.forEach(s=>s.addEventListener('change',()=>{category.checked=services.some(x=>x.checked);count(group);}));
+            more?.addEventListener('click',()=>{const list=group.querySelector('.does-list');list.hidden=!list.hidden;more.setAttribute('aria-expanded',String(!list.hidden));});count(group);
+        });
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();const submit=form.querySelector('[type=submit]'),error=form.querySelector('.form-error');submit.disabled=true;error.textContent='';
+            const data={category_ids:picked('[data-category]'),service_ids:picked('[data-service]'),working_days:picked('[name=day]'),color:form.elements.color.value};
+            ['starts_at','ends_at','break_start','break_end'].forEach(key=>{data[key]=form.elements[key].value||null;});
+            try{const result=await api(`booking-profiles/${id}`,{method:'PUT',body:JSON.stringify(data)});closeDialog();toast(result.message);bookingOptions=null;await reloadCurrent();}
+            catch(failure){error.textContent=failure.message;submit.disabled=false;$('#editor-body').scrollTop=0;}
+        });
     }
     async function getBookingOptions(){return bookingOptions ||= await api('appointments/options');}
     async function linkBookingForm(values) {
         const options=await getBookingOptions(),service=$('#field-service_id'),staff=$('#field-staff_id'),client=$('#field-client_id'),packages=$('#field-client_package_id');
         const replace=(el,items,selected,blank=true)=>{el.innerHTML=(blank?'<option value="">None</option>':'')+items.map(x=>`<option value="${x.id}" ${String(selected)===String(x.id)?'selected':''}>${esc(x.name)}</option>`).join('');};
-        replace(service,options.services,values.service_id,false);
-        function update(serviceChanged=false){const s=options.services.find(x=>x.id===Number(service.value));if(!s)return;const previous=staff.value||values.staff_id;replace(staff,options.staff.filter(x=>options.assignments.some(a=>a.service_id===s.id&&a.staff_id===x.id)),previous,false);if(serviceChanged){$('#field-duration').value=s.duration;$('#field-buffer').value=s.buffer;if($('#field-room_id'))$('#field-room_id').value=s.required_room_id||'';if($('#field-device_id'))$('#field-device_id').value=s.required_device_id||'';}replace(packages,options.packages.filter(x=>x.client_id===Number(client.value)&&x.service_id===s.id).map(x=>({id:x.id,name:`${x.name} · ${x.sessions_total-x.sessions_used} left · expires ${x.expires_on}`})),packages.value||values.client_package_id);}
+        if(!values.service_id&&values.staff_id)values.service_id=options.services.find(s=>options.assignments.some(a=>a.service_id===s.id&&a.staff_id===Number(values.staff_id)))?.id;
+        replace(service,options.services.filter(s=>s.id===Number(values.service_id)||options.assignments.some(a=>a.service_id===s.id&&options.staff.some(x=>x.id===a.staff_id))),values.service_id,false);
+        function update(serviceChanged=false){const s=options.services.find(x=>x.id===Number(service.value));if(!s)return;const previous=staff.value||values.staff_id;const team=options.staff.filter(x=>options.assignments.some(a=>a.service_id===s.id&&a.staff_id===x.id));if(values.id&&s.id===values.service_id&&!team.some(x=>x.id===values.staff_id))team.push({id:values.staff_id,name:values.staff_id_label});replace(staff,team,previous,false);if(serviceChanged){$('#field-duration').value=s.duration;$('#field-buffer').value=s.buffer;if($('#field-room_id'))$('#field-room_id').value=s.required_room_id||'';if($('#field-device_id'))$('#field-device_id').value=s.required_device_id||'';}replace(packages,options.packages.filter(x=>x.client_id===Number(client.value)&&x.service_id===s.id).map(x=>({id:x.id,name:`${x.name} · ${x.sessions_total-x.sessions_used} left · expires ${x.expires_on}`})),packages.value||values.client_package_id);}
         if($('#field-room_id'))replace($('#field-room_id'),options.resources.filter(x=>x.type!=='device'),values.room_id);if($('#field-device_id'))replace($('#field-device_id'),options.resources.filter(x=>x.type==='device'),values.device_id);
         service.addEventListener('change',()=>update(true));client.addEventListener('change',()=>update());update(!values.id);
-        formLimitSearch();
-        function formLimitSearch(){['service_id','staff_id','room_id','device_id','client_package_id'].forEach(key=>{const input=$(`[data-reference="${key}"]`);if(input)input.hidden=true;});}
+        [service,staff,packages,$('#field-room_id'),$('#field-device_id')].forEach(select=>select?.removeAttribute('data-remote'));
+        bookingSlots(values,options);
+    }
+    /**
+     * Free times in the booking form: a week of days with how many times are open, and the open start times
+     * of the chosen day. The times follow the treatment's length and clean-up, the practitioner's hours and
+     * breaks, other bookings, the client's other visits, blocked time, and the room or device.
+     */
+    function bookingSlots(values,options){
+        const form=$('#record-form'),input=$('#field-starts_at'),pick=id=>$(`#field-${id}`);
+        if(!form||!input)return;
+        const label=input.closest('label'),lengthLabels=['duration','buffer'].map(k=>pick(k)?.closest('label')).filter(Boolean);
+        const original=values.id?dateTime(values.starts_at):'';
+        input.removeAttribute('required');label.hidden=true;lengthLabels.forEach(l=>l.hidden=true);
+        if(!values.id)input.value=values.starts_at?dateTime(values.starts_at):'';
+        const wanted=input.value;
+        const box=document.createElement('div');box.className='full slot-picker';box.id='slot-picker';
+        box.innerHTML=`<div class="slot-head"><div><strong>Choose a time <span class="muted">*</span></strong><small id="slot-length"></small></div>
+            <div class="slot-nav"><button type="button" class="icon-button" data-slot-move="-7" title="Previous week" aria-label="Previous week">${icon('chevron-left')}</button><input type="date" class="form-control" id="slot-date" aria-label="Show times from this day"><button type="button" class="icon-button" data-slot-move="7" title="Next week" aria-label="Next week">${icon('chevron-right')}</button></div></div>
+            <div class="slot-days" id="slot-days"></div><div class="slot-grid" id="slot-grid"></div><p class="slot-chosen" id="slot-chosen" aria-live="polite"></p>`;
+        label.after(box);
+        const lengthToggle=document.createElement('button');lengthToggle.type='button';lengthToggle.className='link-button slot-change';lengthToggle.textContent='Change length';lengthToggle.title='Make this visit longer or shorter than the treatment usually takes';
+        $('#slot-length').after(lengthToggle);
+        lengthToggle.addEventListener('click',()=>{const show=lengthLabels[0]?.hidden;lengthLabels.forEach(l=>l.hidden=!show);lengthToggle.textContent=show?'Hide length':'Change length';});
+        const day=d=>new Date(d+'T00:00'),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        const addDays=(d,n)=>{const x=day(d);x.setDate(x.getDate()+n);return iso(x);};
+        const nice=v=>{const d=new Date(v);return `${d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})} · ${clock(v.slice(11,16))}`;};
+        let from=(wanted||dateOnly()).slice(0,10),selectedDay=from,week=[],request=0;
+        if(from<dateOnly()&&!values.id)from=selectedDay=dateOnly();
+        const dateBox=$('#slot-date');dateBox.min=values.id?'':dateOnly();
+        const chosen=()=>{const v=input.value;$('#slot-chosen').innerHTML=v?`${icon('check-circle')} ${esc(nice(v))}${values.id&&v===original?' · current time':''}`:'Pick a free time above.';};
+        const length=()=>{const minutes=Number(pick('duration')?.value||0),buffer=Number(pick('buffer')?.value||0);$('#slot-length').textContent=minutes?`${minutes} min treatment + ${buffer} min clean-up`:'';};
+        function drawDay(){
+            const info=week.find(d=>d.date===selectedDay)||week[0];if(!info){$('#slot-grid').innerHTML='';return;}
+            selectedDay=info.date;
+            $('#slot-days').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.slotDay===selectedDay)));
+            const times=[...info.slots];if(values.id&&original.slice(0,10)===selectedDay&&!times.includes(original.slice(11,16)))times.push(original.slice(11,16));times.sort();
+            const why={closed:'The practitioner does not work this day.',full:'Fully booked this day.',soon:'The times left today have passed.'}[info.reason]||'No free times this day.';
+            $('#slot-grid').innerHTML=times.length?times.map(t=>{const v=`${selectedDay}T${t}`;return `<button type="button" class="slot-time" data-slot="${v}" aria-pressed="${input.value===v}" ${values.id&&v===original?'title="Current time of this visit"':''}>${clock(t)}</button>`;}).join(''):`<p class="slot-empty">${esc(why)}${week.some(d=>d.slots.length)?' Choose another day.':' Try the next week.'}</p>`;
+        }
+        async function load(){
+            length();chosen();
+            const s=Number(pick('service_id').value),p=Number(pick('staff_id').value),mine=++request;
+            dateBox.value=from;
+            if(!s||!p){$('#slot-days').innerHTML='';$('#slot-grid').innerHTML='<p class="slot-empty">Choose the treatment and practitioner to see free times.</p>';return;}
+            $('#slot-grid').innerHTML='<p class="slot-empty">Finding free times…</p>';
+            const q=new URLSearchParams({service_id:s,staff_id:p,from,duration:pick('duration')?.value||'',buffer:pick('buffer')?.value||'',client_id:pick('client_id')?.value||'',room_id:pick('room_id')?.value||'',device_id:pick('device_id')?.value||''});
+            if(values.id)q.set('ignore',values.id);
+            [...q.keys()].forEach(k=>{if(q.get(k)==='')q.delete(k);});
+            try{const r=await api('appointments/slots?'+q);if(mine!==request)return;week=r.days;}
+            catch(error){if(mine!==request)return;week=[];$('#slot-days').innerHTML='';$('#slot-grid').innerHTML=`<p class="slot-empty">${esc(error.message)}</p>`;return;}
+            if(input.value&&!(values.id&&input.value===original)&&!week.some(d=>d.slots.includes(input.value.slice(11,16))&&d.date===input.value.slice(0,10))&&week.some(d=>d.date===input.value.slice(0,10))){toast('That time is not free with these choices. Pick another time.',true);input.value='';chosen();}
+            if(!week.some(d=>d.date===selectedDay&&(d.slots.length||(values.id&&original.slice(0,10)===d.date))))selectedDay=(week.find(d=>d.slots.length)||week[0]).date;
+            $('#slot-days').innerHTML=week.map(d=>{const x=day(d.date),n=d.slots.length;return `<button type="button" class="slot-day ${n?'':'is-off'}" data-slot-day="${d.date}" title="${n?`${n} free ${n===1?'time':'times'}`:{closed:'Not working',full:'Fully booked',soon:'No times left'}[d.reason]||'No free times'}"><small>${x.toLocaleDateString([], {weekday:'short'})}</small><b>${x.getDate()}</b><span>${n?`${n} free`:d.reason==='closed'?'Off':'Full'}</span></button>`;}).join('');
+            drawDay();
+        }
+        box.addEventListener('click',e=>{
+            const t=e.target.closest('[data-slot],[data-slot-day],[data-slot-move]');if(!t)return;
+            if(t.dataset.slot){input.value=t.dataset.slot;form.querySelector('.form-error').textContent='';drawDay();chosen();}
+            else if(t.dataset.slotDay){selectedDay=t.dataset.slotDay;drawDay();}
+            else{from=addDays(from,Number(t.dataset.slotMove));if(!values.id&&from<dateOnly())from=dateOnly();selectedDay=from;load();}
+        });
+        dateBox.addEventListener('change',()=>{if(!dateBox.value)return;from=selectedDay=dateBox.value;load();});
+        ['service_id','staff_id','client_id','room_id','device_id','duration','buffer'].forEach(k=>pick(k)?.addEventListener('change',()=>{if(k==='service_id')setTimeout(load);else load();}));
+        form.addEventListener('submit',e=>{if(input.value)return;e.preventDefault();e.stopImmediatePropagation();form.querySelector('.form-error').textContent='Choose a free time for this visit.';box.scrollIntoView({block:'center',behavior:'smooth'});},true);
+        load();
     }
     async function calendarPage(run) {
         const options=await getBookingOptions();if(run!==navigationId)return;
         $('#content').innerHTML=heading('Make space for great care.','Every session with its clean-up buffer. Drag to reschedule.',newButton('appointments','New appointment'))+subnav('appointments')+`<div class="calendar-filters"><select class="form-control" id="calendar-staff" aria-label="Filter practitioner"><option value="">All practitioners</option>${options.staff.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><select class="form-control" id="calendar-status" aria-label="Filter status"><option value="">All statuses</option>${['confirmed','checked_in','completed','cancelled','no_show'].map(s=>`<option>${s}</option>`).join('')}</select><span class="form-hint">${esc(boot.settings.timezone)} · Click a slot to book${boot.modules.appointments.can_edit?' · Drag a session to move it':''} · <span class="buffer-key"></span> clean-up buffer</span></div><section class="panel calendar-panel"><div id="calendar"></div></section>`;
-        calendar=new FullCalendar.Calendar($('#calendar'),{plugins:['dayGrid','timeGrid','list','interaction'],defaultView:innerWidth<760?'listWeek':'timeGridWeek',header:{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,timeGridDay,listWeek'},height:'auto',minTime:'07:00:00',maxTime:'21:00:00',allDaySlot:false,nowIndicator:true,firstDay:1,selectable:!!boot.modules.appointments.can_create,editable:!!boot.modules.appointments.can_edit,eventDurationEditable:false,snapDuration:'00:05:00',
+        calendar=new FullCalendar.Calendar($('#calendar'),{plugins:['dayGrid','timeGrid','list','interaction'],defaultView:innerWidth<760?'listWeek':'timeGridWeek',header:{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,timeGridDay,listWeek'},height:'auto',minTime:'07:00:00',maxTime:'21:00:00',allDaySlot:!!boot.modules.follow_ups,allDayText:'Call',nowIndicator:true,firstDay:1,selectable:!!boot.modules.appointments.can_create,editable:!!boot.modules.appointments.can_edit,eventDurationEditable:false,snapDuration:'00:05:00',
             eventRender:info=>{const r=info.event.extendedProps.record;if(!r||!r.buffer)return;const total=Number(r.duration)+Number(r.buffer);info.el.classList.add('has-buffer');info.el.style.setProperty('--buffer',(r.buffer/total*100)+'%');info.el.title=`${r.client_id_label} · ${r.service_id_label}\n${r.duration} min session + ${r.buffer} min clean-up`;},
             eventDrop:async info=>{const r=info.event.extendedProps.record,d=info.event.start,pad=n=>String(n).padStart(2,'0');const starts=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;const payload={};Object.keys(boot.modules.appointments.fields).forEach(k=>{payload[k]=r[k]??null;});payload.starts_at=starts;
                 try{const result=await api(`modules/appointments/${r.id}`,{method:'PUT',body:JSON.stringify(payload)});toast(`Moved to ${d.toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}. ${result.message}`);calendar.refetchEvents();bookingOptions=null;}catch(e){info.revert();toast(e.message,true);}},
             events:async(info,success,failure)=>{try{const result=await api(`modules/appointments?per_page=500&from=${encodeURIComponent(info.startStr)}&to=${encodeURIComponent(info.endStr)}&staff_id=${$('#calendar-staff').value}&status=${$('#calendar-status').value}`);rows=result.rows;success(rows.map(a=>({id:a.id,title:`${a.client_id_label} · ${a.service_id_label}`,start:a.starts_at.replace(' ','T'),end:(a.occupied_until||a.ends_at).replace(' ','T'),editable:!['completed','cancelled','no_show'].includes(a.status),classNames:['status-'+a.status],backgroundColor:options.staff.find(s=>s.id===a.staff_id)?.color||'#739d92',extendedProps:{record:a}})));$('#calendar').dataset.ready='true';if(result.total>500)toast('More than 500 appointments: narrow the date range or practitioner filter.');}catch(e){failure(e);toast(e.message,true);}},
-            select:info=>{editRecord('appointments',{}, {starts_at:info.startStr.slice(0,16),staff_id:$('#calendar-staff').value}).catch(e=>toast(e.message,true));},
-            eventClick:info=>{const r=info.event.extendedProps.record;bookingDetail(r);}
+            eventSources:boot.modules.follow_ups?[{id:'follow-ups',events:async(info,success,failure)=>{try{const list=await api(`follow-ups/calendar?from=${encodeURIComponent(info.startStr.slice(0,10))}&to=${encodeURIComponent(info.endStr.slice(0,10))}`);success(list.map(f=>({id:'f'+f.id,title:`Call ${f.client}${f.service?' · '+f.service:''}`,start:f.due_on.slice(0,10),allDay:true,editable:false,classNames:['follow-up-mark',f.due_on.slice(0,10)<dateOnly()?'is-late':''],extendedProps:{followUp:f}})));}catch(e){failure(e);}}}]:[],
+            select:info=>{if(info.allDay)return;editRecord('appointments',{}, {starts_at:info.startStr.slice(0,16),staff_id:$('#calendar-staff').value}).catch(e=>toast(e.message,true));},
+            eventClick:info=>{const f=info.event.extendedProps.followUp;if(f){window.ClinicPlus?.followUp(f.id).catch(e=>toast(e.message,true));return;}const r=info.event.extendedProps.record;bookingDetail(r);}
         });calendar.render();$('#calendar-staff').addEventListener('change',()=>calendar.refetchEvents());$('#calendar-status').addEventListener('change',()=>calendar.refetchEvents());
     }
-    async function bookingDetail(record){const ref='AM-'+String(record.id).padStart(6,'0');openDialog('Booking '+ref,`<div class="booking-docs" id="booking-docs"><span class="label-chip">Booking ${ref}</span><span class="muted">Loading invoice…</span></div>`+detailHtml(record,boot.modules.appointments)+`<div class="form-actions"><a class="btn btn-light" target="_blank" rel="noopener" href="/api/appointments/${record.id}/pdf">Confirmation PDF</a>${boot.modules.treatment_records?.can_create?`<button class="btn btn-light" data-document="${record.id}">Treatment record</button>`:''}${boot.modules.form_templates?.can_create?`<button class="btn btn-light" data-consent="${record.id}" data-client-id="${record.client_id}">Consent</button>`:''}${boot.modules.appointments.can_edit&&!['completed','cancelled','no_show'].includes(record.status)?`<button class="btn btn-primary" data-edit-booking="${record.id}">Edit appointment</button>`:''}</div>`);
+    function bookingSummary(record) {
+        const fields=boot.modules.appointments.fields, day=new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric'}).format(new Date(`${record.starts_at.slice(0,10)}T12:00`));
+        const items=[['Practitioner',esc(record.staff_id_label)],['Price',money(record.price_cents)],['Session',`${record.duration} min${Number(record.buffer)?` + ${record.buffer} min clean-up`:''}`],['Status',badge(record.status)]];
+        if(record.client_package_id)items.push(['Package',esc(record.client_package_id_label||'Uses a package session')]);
+        if(fields.room_id&&record.room_id_label)items.push(['Room',esc(record.room_id_label)]);
+        if(fields.device_id&&record.device_id_label)items.push(['Device',esc(record.device_id_label)]);
+        return `<div class="booking-lead"><h3>${esc(record.client_id_label)}</h3><p>${esc(record.service_id_label)}</p><p class="booking-when">${esc(day)}, ${clock(record.starts_at)} to ${clock(record.ends_at)}</p></div><dl class="booking-facts">${items.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${record.notes?`<p class="booking-notes"><strong>Notes</strong>${esc(record.notes)}</p>`:''}`;
+    }
+    /** One-click visit steps in the booking window: check the client in, then mark the visit done. */
+    let shownBooking=null;
+    const statusSteps={confirmed:[['checked_in','Check in','sign-in-alt'],['no_show','No show','user-times']],checked_in:[['completed','Mark done','check']]};
+    async function setBookingStatus(id,status){const r=shownBooking;if(!r||r.id!==Number(id))return;const payload={};Object.keys(boot.modules.appointments.fields).forEach(k=>{payload[k]=r[k]??null;});payload.starts_at=String(r.starts_at).replace(' ','T').slice(0,16);payload.status=status;
+        const result=await api(`modules/appointments/${id}`,{method:'PUT',body:JSON.stringify(payload)});closeDialog();toast({checked_in:'Checked in.',completed:'Visit marked done.',no_show:'Marked as no show.'}[status]||result.message);bookingOptions=null;await reloadCurrent();}
+    async function bookingDetail(record){shownBooking=record;const ref='AM-'+String(record.id).padStart(6,'0');const steps=boot.modules.appointments.can_edit?(statusSteps[record.status]||[]).map(([status,label,glyph])=>`<button class="btn ${status==='no_show'?'btn-light':'btn-primary'}" data-set-status="${status}" data-booking-id="${record.id}">${icon(glyph)} ${label}</button>`).join(''):'';openDialog('Booking '+ref,`<div class="booking-docs" id="booking-docs"><span class="label-chip">Booking ${ref}</span><span class="muted">Loading invoice…</span></div>`+bookingSummary(record)+`<div class="form-actions"><a class="btn btn-light" target="_blank" rel="noopener" href="/api/appointments/${record.id}/pdf">Confirmation PDF</a>${boot.modules.treatment_records?.can_create?`<button class="btn btn-light" data-document="${record.id}">Treatment record</button>`:''}${boot.modules.form_templates?.can_create?`<button class="btn btn-light" data-consent="${record.id}" data-client-id="${record.client_id}">Consent</button>`:''}${boot.modules.appointments.can_edit&&!['completed','cancelled','no_show'].includes(record.status)?`<button class="btn btn-light" data-edit-booking="${record.id}">Edit appointment</button>`:''}${steps}</div>`);
         if(!boot.modules.invoices)return $('#booking-docs .muted').remove();try{const d=await api(`appointments/${record.id}/summary`);const box=$('#booking-docs');if(!box)return;box.querySelector('.muted').remove();
             if(d.invoice)box.insertAdjacentHTML('beforeend',`<button class="label-chip label-chip-link" data-invoice="${d.invoice.id}">Invoice ${esc(d.invoice.number)} · ${d.invoice.balance_cents>0?'balance '+money(d.invoice.balance_cents):'paid'}</button>`);
             else if(boot.modules.invoices.can_create&&!['cancelled','no_show'].includes(record.status))box.insertAdjacentHTML('beforeend',`<button class="label-chip label-chip-link" data-invoice-for="${record.id}" data-client-id="${record.client_id}">+ Create invoice · ${money(d.price_cents)}</button>`);
             else box.insertAdjacentHTML('beforeend','<span class="muted">Not invoiced yet</span>');}catch(e){$('#booking-docs .muted')?.remove();}}
-    async function reloadCurrent(){if(calendar){calendar.refetchEvents();return;}if(current==='dashboard')return dashboard(navigationId);if(current==='roles')return rolesPage(navigationId);return listPage(navigationId);}
-    async function rolesPage(run){const data=await api('roles');if(run!==navigationId)return;$('#content').innerHTML=heading('Access, on your terms.','Create user types and choose exactly what each team can see and do.',newButton('roles','Create role'))+`<div class="role-grid">${data.roles.map(r=>`<article class="panel role-card"><span class="stat-icon">${icon(r.is_owner?'crown':'user-shield')}</span><h3>${esc(r.name)}</h3><p>${esc(r.description||'Custom clinic role')}</p><span class="role-count">${r.is_owner?'Full workspace access':r.permissions.length+' permissions assigned'}</span><button class="btn btn-light" data-role="${r.id}">${r.is_owner?'View permissions':'Manage permissions'} →</button></article>`).join('')}</div>`;rows=data.roles;}
-    async function roleForm(role={}){const readOnly=!!role.is_owner||!(role.id?boot.modules.roles.can_edit:boot.modules.roles.can_create);const data=await api('roles'),selected=new Set((role.permissions||[]).map(x=>x.id));openDialog(role.id?'Role · '+role.name:'Create a user type',`<form id="role-form"><div class="form-error" role="alert"></div><div class="form-grid">${fieldHtml('name',{label:'Role name',type:'text',rules:'required'},role.name)}${fieldHtml('description',{label:'Description',type:'text',rules:''},role.description)}</div><p class="form-hint">View permissions control the sidebar. Create and edit permissions control the corresponding server actions. The owner role is protected.</p><div class="table-responsive"><table class="table permission-table"><thead><tr><th>Module</th><th>View</th><th>Create</th><th>Edit</th></tr></thead><tbody>${[...new Set(data.permissions.map(p=>p.module))].map(m=>`<tr><td>${esc(boot.modules[m]?.title||title(m))}</td>${['view','create','edit'].map(a=>{const p=data.permissions.find(p=>p.module===m&&p.action===a);return `<td><input type="checkbox" name="permissions" value="${p.id}" aria-label="${esc(a+' '+m)}" ${role.is_owner||selected.has(p.id)?'checked':''} ${readOnly?'disabled':''}></td>`;}).join('')}</tr>`).join('')}</tbody></table></div>${readOnly?'<div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button></div>':formFooter('Save role')}</form>`);$('#role-form').addEventListener('submit',async e=>{e.preventDefault();if(readOnly)return;const f=e.currentTarget,button=f.querySelector('[type=submit]');button.disabled=true;try{const r=await api('roles'+(role.id?'/'+role.id:''),{method:role.id?'PUT':'POST',body:JSON.stringify({name:f.elements.name.value,description:f.elements.description.value,permissions:Array.from(f.querySelectorAll('[name=permissions]:checked')).map(x=>Number(x.value))})});closeDialog();toast(r.message);await refreshBootstrap();await rolesPage(navigationId);}catch(err){f.querySelector('.form-error').textContent=err.message;button.disabled=false;}});}
-    async function settingsPage(run){const data=await api('settings');if(run!==navigationId)return;const definitions={clinic_name:{label:'Clinic name',type:'text'},location:{label:'Location',type:'text'},currency:{label:'Currency',type:'select',options:['CAD','USD','GBP','PKR','AED','EUR']},timezone:{label:'Timezone (IANA)',type:'text'},tax_percent:{label:'Default tax (%)',type:'number'},email:{label:'Clinic email',type:'email'},phone:{label:'Phone',type:'text'},booking_notice_hours:{label:'Online booking notice (hours)',type:'number'},reminder_hours:{label:'Reminder window (hours)',type:'number'}};$('#content').innerHTML=heading('A workspace that fits your clinic.','Configure business details and the rules behind every visit.')+`<section class="panel"><div class="panel-body"><form id="settings-form"><div class="form-error" role="alert"></div><div class="form-grid">${Object.entries(definitions).map(([k,f])=>fieldHtml(k,{...f,rules:['email','phone'].includes(k)?'':'required'},data[k])).join('')}</div><div class="form-actions"><button class="btn btn-primary">Save settings →</button></div></form></div></section>`;const settingsForm=$('#settings-form');window.ClinicTheme.mount(settingsForm,data,boot);if(!boot.permissions.settings_edit){settingsForm.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);settingsForm.querySelector('.form-actions').innerHTML='<span class="muted">Your role has read-only access to settings.</span>';}settingsForm.addEventListener('submit',async e=>{e.preventDefault();if(!boot.permissions.settings_edit)return;const f=e.currentTarget;try{const r=await api('settings',{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(f)))});await refreshBootstrap();toast(r.message);}catch(err){f.querySelector('.form-error').textContent=err.message;}});}
-    async function reportsPage(run){$('#content').innerHTML=heading('A clearer view of your business.','Live results from appointments, invoices, payments and inventory.')+`<form id="report-filter" class="toolbar"><div class="calendar-filters"><label>From <input class="form-control" type="date" name="from" value="${dateOnly(new Date(new Date().getFullYear(),new Date().getMonth(),1))}" required></label><label>To <input class="form-control" type="date" name="to" value="${dateOnly()}" required></label><button class="btn btn-primary" type="submit">Update report</button></div><a id="report-export" class="btn btn-light" href="#">${icon('download')} Export CSV</a></form><div id="report-content"></div>`;const load=async()=>{const params=new URLSearchParams(new FormData($('#report-filter')));const d=await api('reports?'+params);if(run!==navigationId)return;$('#report-export').href='/api/reports?'+params+'&export=1';let html='<div class="stats-grid">';for(const key of ['invoiced_cents','collected_cents','outstanding_cents','package_redemptions']){if(key in d)html+=`<article class="stat-card"><div class="stat-top">${esc(title(key.replace('_cents','')))}</div><div class="stat-value">${key.endsWith('_cents')?money(d[key]):d[key]}</div><div class="stat-foot">${key==='outstanding_cents'?'Current balance across all dates':'Selected reporting period'}</div></article>`;}html+='</div><div class="report-grid">';for(const key of ['currency_totals','branches','statuses','practitioners','services','payment_methods','stock']){if(d[key])html+=panel(title(key),'From your connected clinic records.',simpleTable(key==='branches'?d[key].map(({branch_id,timezone,...row})=>row):d[key]));}$('#report-content').innerHTML=html+'</div>';};$('#report-filter').addEventListener('submit',e=>{e.preventDefault();load().catch(err=>toast(err.message,true));});await load();}
+    async function reloadCurrent(){if(calendar){calendar.refetchEvents();return;}if(window.ClinicPlus?.reload?.())return;if(window.ClinicPlus?.pages[current])return window.ClinicPlus.pages[current](navigationId);if(current==='dashboard')return dashboard(navigationId);if(current==='roles')return rolesPage(navigationId);return listPage(navigationId);}
+    async function rolesPage(run) {
+        const data=await api('roles');if(run!==navigationId)return;rows=data.roles;
+        const canEdit=boot.modules.roles.can_edit, shown=new Set(data.permissions.map(p=>p.module)), areas=r=>new Set(r.permissions.filter(p=>p.action==='view'&&shown.has(p.module)).map(p=>p.module)).size;
+        const people=r=>r.members.length?esc(r.members.slice(0,3).join(', '))+(r.members.length>3?` and ${r.members.length-3} more`:''):'No users yet';
+        $('#content').innerHTML=`<div class="dash"><header class="dash-head"><div><h1>User types</h1><p class="dash-summary">Edit a type to rename it or choose what it can see and change.</p></div>${newButton('roles','New user type')}</header>
+            <div class="types">${data.roles.map(r=>{const fixed=r.is_owner||r.is_own||!canEdit;return `<article class="type ${r.active?'':'is-off'}">
+                <header><h2>${esc(r.name)}</h2>${r.is_owner?'<span class="type-tag">Full access</span>':fixed?'':`<button type="button" class="switch" role="switch" aria-checked="${r.active}" data-role-status="${r.id}" aria-label="${esc(r.name)} active"><span>${r.active?'Active':'Inactive'}</span><i></i></button>`}</header>
+                <p>${people(r)}</p><small>${r.is_owner?'Opens every module':`Opens ${areas(r)} ${areas(r)===1?'module':'modules'}`}</small>
+                <footer><button type="button" class="btn btn-light btn-sm" data-role="${r.id}">${r.is_owner||!canEdit||r.is_own?'View':'Edit'}</button>${fixed?'':`<button type="button" class="type-delete" data-role-delete="${r.id}">Delete</button>`}</footer>
+            </article>`;}).join('')}</div></div>`;
+    }
+    async function saveRoleChange(id,path,options,button) {
+        button.disabled=true;
+        try{const result=await api(`roles/${id}${path}`,options);closeDialog();toast(result.message);await rolesPage(navigationId);}
+        catch(error){button.disabled=false;const box=$('#editor').open&&$('#editor .form-error');if(box)box.textContent=error.message;else toast(error.message,true);}
+    }
+    function askFirst(title,text,label,action,danger=false) {
+        openDialog(title,`<div class="form-error" role="alert"></div><p class="list-intro">${text}</p><div class="form-actions"><button type="button" class="btn btn-light" data-close>Cancel</button><button type="button" class="btn ${danger?'btn-danger':'btn-primary'}" id="confirm-action">${esc(label)}</button></div>`);
+        $('#confirm-action').addEventListener('click',e=>action(e.currentTarget));
+    }
+    async function deleteRecord(module,id) {
+        const check=await api(`modules/${module}/${id}/deletion`),service=module==='services',name=esc(check.name);
+        if(check.in_use.length){
+            const one=check.in_use[0].startsWith('1 '),used=`<strong>${esc(new Intl.ListFormat('en').format(check.in_use))}</strong>`;
+            openDialog(`${check.name} cannot be deleted`,`<p class="list-intro">${service?`It is used in ${used}, and those records need it. To stop new bookings, edit it and set the status to Inactive.`:`${used} ${one?'is':'are'} in this category. Move ${one?'it':'them'} to another category or delete ${one?'it':'them'} first.`}</p><div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button>${service?`<button type="button" class="btn btn-primary" data-edit="${id}">Edit treatment</button>`:'<button type="button" class="btn btn-primary" data-route="services">Open treatments</button>'}</div>`);
+            return;
+        }
+        const also=check.also_deletes;
+        askFirst(`Delete ${check.name}?`,`${also.length?`The ${also.length===1?'package':'packages'} <strong>${esc(new Intl.ListFormat('en').format(also))}</strong> ${also.length===1?'uses':'use'} this treatment and will be deleted too. No one has bought ${also.length===1?'it':'them'}. `:service?'No one has booked or bought it. ':'No treatments are in this category. '}This cannot be undone.`,'Delete',async button=>{
+            button.disabled=true;
+            try{const result=await api(`modules/${module}/${id}`,{method:'DELETE'});closeDialog();toast(result.message);bookingOptions=null;if(rows.length===1&&page>1)page--;await reloadCurrent();}
+            catch(error){button.disabled=false;const box=$('#editor .form-error');if(box)box.textContent=error.message;else toast(error.message,true);}
+        },true);
+    }
+    async function toggleRole(role,button) {
+        const save=target=>saveRoleChange(role.id,'/status',{method:'PUT',body:JSON.stringify({active:!role.active})},target);
+        if(!role.active||!role.members.length)return save(button);
+        const one=role.members.length===1;
+        askFirst(`Turn off ${role.name}?`,`<strong>${esc(role.members.join(', '))}</strong> will not be able to sign in, and clients cannot book them, until you turn this type back on. ${one?'The account is':'Their accounts are'} kept.`,'Turn off',save);
+    }
+    function deleteRole(role) {
+        if(role.members.length){
+            openDialog(`${role.name} is in use`,`<p class="list-intro"><strong>${esc(role.members.join(', '))}</strong> ${role.members.length===1?'has':'have'} this user type. Give ${role.members.length===1?'this user':'them'} another type first, then you can delete it. To only stop access, turn the type off instead.</p><div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button><button type="button" class="btn btn-primary" data-route="users">Open users</button></div>`);
+            return;
+        }
+        askFirst(`Delete ${role.name}?`,'No one has this user type. Deleting it cannot be undone.','Delete',target=>saveRoleChange(role.id,'',{method:'DELETE'},target),true);
+    }
+    async function roleForm(role={}){const readOnly=!!role.is_owner||!!role.is_own||!(role.id?boot.modules.roles.can_edit:boot.modules.roles.can_create);const data=await api('roles'),selected=new Set((role.permissions||[]).map(x=>x.id));openDialog(role.id?(readOnly?role.name:'Edit '+role.name):'New user type',`<form id="role-form"><div class="form-error" role="alert"></div><div class="form-grid">${fieldHtml('name',{label:'Name',type:'text',rules:'required'},role.name)}${fieldHtml('description',{label:'Description',type:'text',rules:''},role.description)}</div><p class="form-hint">View shows the page in the menu. Create and Edit allow changes on it.</p><div class="table-responsive"><table class="table permission-table"><thead><tr><th>Module</th><th>View</th><th>Create</th><th>Edit</th></tr></thead><tbody>${[...new Set(data.permissions.map(p=>p.module))].map(m=>`<tr><td>${esc(boot.modules[m]?.title||{access:'Roles & activity log',dashboard:'Overview',staff:'Rooms & devices'}[m]||title(m))}</td>${['view','create','edit'].map(a=>{const p=data.permissions.find(p=>p.module===m&&p.action===a);return `<td><input type="checkbox" name="permissions" value="${p.id}" aria-label="${esc(a+' '+m)}" ${role.is_owner||selected.has(p.id)?'checked':''} ${readOnly?'disabled':''}></td>`;}).join('')}</tr>`).join('')}</tbody></table></div>${readOnly?'<div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button></div>':formFooter('Save user type')}</form>`);$('#role-form').addEventListener('submit',async e=>{e.preventDefault();if(readOnly)return;const f=e.currentTarget,button=f.querySelector('[type=submit]');button.disabled=true;try{const r=await api('roles'+(role.id?'/'+role.id:''),{method:role.id?'PUT':'POST',body:JSON.stringify({name:f.elements.name.value,description:f.elements.description.value,permissions:Array.from(f.querySelectorAll('[name=permissions]:checked')).map(x=>Number(x.value))})});closeDialog();toast(r.message);await refreshBootstrap();await rolesPage(navigationId);}catch(err){f.querySelector('.form-error').textContent=err.message;button.disabled=false;}});}
+    const settingsSections=[
+        ['business','Business','Your name as clients see it, and what goes on invoices.',{clinic_name:['Clinic name','text','Shown on the website, forms and invoices.',true],legal_name:['Legal business name','text','Printed on invoices and receipts. Leave empty to use the clinic name.'],tagline:['Tagline','text','Shown under the name on forms, for example “Laser Removal & Skin Care”.'],tax_number:['HST / GST number','text','Printed on invoices.'],currency:['Currency','select','',true,['CAD','USD','GBP','PKR','AED','EUR']],timezone:['Time zone','text','For example America/Toronto.',true],tax_percent:['Tax (%)','number','Added to every invoice.',true]}],
+        ['contact','Address & contact','Printed on forms, invoices and the website footer.',{address_line:['Street address','text'],city_line:['City, province and postal code','text'],location:['Area shown on the booking page','text','For example “North York, Toronto”.',true],phone:['Phone','text'],email:['Email','email'],website:['Website','text']}],
+        ['social','Social links','Paste the full link or just the @handle. Empty ones are hidden.',{instagram:['Instagram','text'],facebook:['Facebook','text'],tiktok:['TikTok','text'],youtube:['YouTube','text'],whatsapp:['WhatsApp number or link','text'],google_reviews:['Google reviews link','text']}],
+        ['logos','Logos','The website logo shows on every page. Invoices can use a different one.',{}],
+        ['rules','Booking rules','How far ahead clients can book and cancel online.',{booking_notice_hours:['Book at least … hours ahead','number','Online bookings must start at least this many hours from now. Example: 6.',true],cancellation_notice_hours:['Cancel online until … hours before','number','After this, clients must call to cancel. 0 means they can cancel any time before the visit.',true],reminder_hours:['Send reminders … hours before','number','',true]}],
+        ['documents','Forms & invoices','Short notes printed at the bottom.',{form_footer:['Note at the bottom of every form','textarea','For example “All sales are final, no refunds.”'],invoice_footer:['Note at the bottom of invoices','textarea']}],
+    ];
+    function logoCard(kind,label,detail,data){
+        const has=data[`has_${kind}`];
+        return `<div class="logo-card" data-logo="${kind}"><div class="logo-preview"><img src="${esc(data[`${kind}_url`])}" alt="${esc(label)}"></div><div><strong>${esc(label)}</strong><p>${esc(detail)}</p><small data-logo-note>${has?'Your uploaded logo':'Using the Aroma logo'}</small><div class="logo-actions"><label class="btn btn-light btn-sm">${icon('upload')} ${has?'Replace':'Upload'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-logo-file></label>${has?`<button type="button" class="btn btn-link btn-sm" data-logo-remove>Remove</button>`:''}</div></div></div>`;
+    }
+    async function settingsPage(run){
+        const data=await api('settings');if(run!==navigationId)return;const canEdit=boot.permissions.settings_edit;
+        const field=(key,[label,type,hint='',required=false,options])=>fieldHtml(key,{label,type,hint,options,rules:required?'required':''},data[key]);
+        const known=Object.keys(data.defaults||{}).length;
+        $('#content').innerHTML=`<div class="dash"><header class="dash-head"><div><h1>Clinic settings</h1><p class="dash-summary">Your details, logos and booking rules. Clients see these on the website, forms and invoices.</p></div>${canEdit&&known?'<button type="button" class="btn btn-light" id="use-defaults">'+icon('magic')+' Use details from aromamedspa.ca</button>':''}</header>
+            <form id="settings-form" class="settings"><div class="form-error" role="alert"></div>
+            ${settingsSections.map(([id,name,detail,fields])=>`<section class="settings-part" id="settings-${id}"><header><h2>${esc(name)}</h2><p>${esc(detail)}</p></header>${id==='logos'?`<div class="logo-cards">${logoCard('logo','Website logo','Shows in the workspace, the booking website and on forms.',data)}${logoCard('invoice_logo','Invoice logo','Printed on invoices and receipts. Empty means the website logo is used.',data)}</div><p class="form-hint">PNG with a clear background works best, at least 400 pixels tall.</p>`:`<div class="form-grid">${Object.entries(fields).map(([key,f])=>field(key,f)).join('')}</div>`}</section>`).join('')}
+            <div class="form-actions settings-save"><button class="btn btn-primary">Save settings →</button></div></form></div>`;
+        const form=$('#settings-form');window.ClinicTheme.mount(form,data,boot);form.querySelector('.theme-section')?.classList.add('settings-part');
+        if(!canEdit){form.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled=true);form.querySelector('.settings-save').innerHTML='<span class="muted">Your role can only view settings.</span>';return;}
+        $('#use-defaults')?.addEventListener('click',()=>{let filled=0;Object.entries(data.defaults).forEach(([key,value])=>{const input=form.elements[key];if(input&&value&&input.value!==value){input.value=value;input.classList.add('is-filled');filled++;}});toast(filled?`${filled} ${filled===1?'detail':'details'} filled in. Check them, then save.`:'Your details already match aromamedspa.ca.');});
+        form.querySelectorAll('[data-logo]').forEach(card=>{
+            const kind=card.dataset.logo;
+            const send=async(method,body)=>{try{const r=await api(`settings/images/${kind}`,{method,body});toast(r.message);if(kind==='logo')document.querySelectorAll('.clinic-sidebar .brand-logo').forEach(img=>img.src=r.url);await settingsPage(navigationId);}catch(err){toast(err.message,true);}};
+            card.querySelector('[data-logo-file]').addEventListener('change',e=>{const file=e.target.files[0];if(!file)return;const body=new FormData();body.append('image',file);card.querySelector('[data-logo-note]').textContent='Uploading…';send('POST',body);});
+            card.querySelector('[data-logo-remove]')?.addEventListener('click',()=>send('DELETE'));
+        });
+        form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('.settings-save button');button.disabled=true;form.querySelector('.form-error').textContent='';
+            try{const r=await api('settings',{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(form)))});await refreshBootstrap();toast(r.message);form.querySelectorAll('.is-filled').forEach(el=>el.classList.remove('is-filled'));}
+            catch(err){form.querySelector('.form-error').textContent=err.message;form.scrollIntoView({behavior:'smooth'});}finally{button.disabled=false;}});
+    }
+    async function reportsPage(run){$('#content').innerHTML=heading('A clearer view of your business.','Live results from appointments, invoices, payments and inventory.')+`<form id="report-filter" class="toolbar"><div class="calendar-filters"><label>From <input class="form-control" type="date" name="from" value="${dateOnly(new Date(new Date().getFullYear(),new Date().getMonth(),1))}" required></label><label>To <input class="form-control" type="date" name="to" value="${dateOnly()}" required></label><button class="btn btn-primary" type="submit">Update report</button></div><a id="report-export" class="btn btn-light" href="#">${icon('download')} Export CSV</a></form><div id="report-content"></div>`;const load=async()=>{const params=new URLSearchParams(new FormData($('#report-filter')));const d=await api('reports?'+params);if(run!==navigationId)return;$('#report-export').href='/api/reports?'+params+'&export=1';let html='<div class="stats-grid">';for(const key of ['invoiced_cents','collected_cents','outstanding_cents','package_redemptions']){if(key in d)html+=`<article class="stat-card"><div class="stat-top">${esc(title(key.replace('_cents','')))}</div><div class="stat-value">${key.endsWith('_cents')?money(d[key]):d[key]}</div><div class="stat-foot">${key==='outstanding_cents'?'Current balance across all dates':key==='collected_cents'&&d.gift_card_cents?`Cash taken · ${money(d.gift_card_cents)} paid by gift card not counted`:'Selected reporting period'}</div></article>`;}html+='</div><div class="report-grid">';for(const key of ['currency_totals','branches','statuses','practitioners','services','payment_methods','stock']){if(d[key])html+=panel(title(key),'From your connected clinic records.',simpleTable(key==='branches'?d[key].map(({branch_id,timezone,...row})=>row):d[key]));}$('#report-content').innerHTML=html+'</div>';};$('#report-filter').addEventListener('submit',e=>{e.preventDefault();load().catch(err=>toast(err.message,true));});await load();}
     function simpleTable(data){if(!data.length)return empty('Nothing to report yet.','Records appear here as your team works.');const keys=Object.keys(data[0]);return `<div class="table-responsive"><table class="table"><thead><tr>${keys.map(k=>`<th>${esc(title(k.replace('_cents','')))}</th>`).join('')}</tr></thead><tbody>${data.map(row=>`<tr>${keys.map(k=>`<td>${display(row,k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
     function aggregateDashboard(d){
         const card=(label,value,note)=>`<article class="stat-card"><div class="stat-top">${esc(label)}</div><div class="stat-value">${esc(value)}</div><div class="stat-foot">${esc(note)}</div></article>`;
@@ -194,12 +540,57 @@
         openDialog(branch.id?'Edit branch':'Create a branch',`<form id="branch-form"><div class="form-error" role="alert"></div><div class="form-grid">${Object.entries(fields).map(([k,f])=>fieldHtml(k,f,values[k])).join('')}</div><p class="form-hint">A new branch starts with its own roles, sidebar and payment methods. Add its team, services and clients after switching to it.</p>${formFooter('Save branch')}</form>`);
         $('#branch-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');b.disabled=true;try{const data=Object.fromEntries(new FormData(f));data.active=f.elements.active.checked;const r=await api('organization/branches'+(branch.id?'/'+branch.id:''),{method:branch.id?'PUT':'POST',body:JSON.stringify(data)});closeDialog();toast(r.message);await refreshBootstrap();await branchesPage(navigationId);}catch(err){f.querySelector('.form-error').textContent=err.message;b.disabled=false;}};
     }
-    function priceListForm(branch){
-        openDialog('Load the Aroma price list',`<form id="price-list-form"><div class="form-error" role="alert"></div><p>Adds <strong>3 categories, 24 services and 22 packages</strong> (laser hair removal, skin and body treatments) to <strong>${esc(branch.name)}</strong>, with session lengths and clean-up buffers. Running it again updates prices without creating duplicates.</p><label class="check-line"><input type="checkbox" name="with_team" checked> Also create test team: 2 practitioners with logins and a front-desk login</label><label class="check-line"><input type="checkbox" name="hide_others"> Hide treatments that are not on this price list (set inactive, nothing deleted)</label><p class="form-hint">Test passwords are shown once after loading.</p>${formFooter('Load price list')}</form>`);
-        const f=$('#price-list-form');f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('[type=submit]');b.disabled=true;b.textContent='Loading…';try{const r=await api(`organization/branches/${branch.id}/price-list`,{method:'POST',body:JSON.stringify({with_team:f.elements.with_team.checked,hide_others:f.elements.hide_others.checked})});
-            const accounts=r.accounts.length?`<h3 class="section-label">Test logins (save these now)</h3>${simpleTable(r.accounts.map(a=>({name:a.name,email:a.email,role:a.role,password:a.password||'existing – unchanged'})))}`:'';
-            openDialog('Price list loaded',`<p>${esc(r.message)}</p>${r.practitioners.length?`<p class="form-hint">Practitioners: ${r.practitioners.map(esc).join(', ')} · Mon–Sat 10:00–19:00</p>`:''}${accounts}<div class="form-actions"><a class="btn btn-light" target="_blank" rel="noopener" href="/book/${esc(branch.slug)}">Open booking page ↗</a><button class="btn btn-primary" data-switch-branch="${branch.id}">Open branch →</button></div>`);await refreshBootstrap();bookingOptions=null;
-        }catch(err){f.querySelector('.form-error').textContent=err.message;b.disabled=false;b.textContent='Load price list';}};
+    /* Hover, focus or tap panels. A trigger has data-tip="panel id"; the panel sits in the same dialog. */
+    const tipButton = (id,label) => `<button type="button" class="tip-button" data-tip="${id}" aria-label="${esc(label)}">i</button>`;
+    function bindTips(root) {
+        root.querySelectorAll('[data-tip]').forEach(trigger=>{
+            const panel=document.getElementById(trigger.dataset.tip);let timer,wasOpen=false;
+            const isOpen=()=>panel.matches(':popover-open');
+            const open=()=>{clearTimeout(timer);if(isOpen())return;panel.showPopover();const t=trigger.getBoundingClientRect(),w=panel.offsetWidth,h=panel.offsetHeight,below=innerHeight-t.bottom-16;panel.style.left=Math.max(12,Math.min(t.left,innerWidth-w-12))+'px';panel.style.top=Math.max(12,below>=h||below>=t.top?Math.min(t.bottom+8,innerHeight-h-12):t.top-h-8)+'px';};
+            const close=(wait=180)=>{clearTimeout(timer);timer=setTimeout(()=>{if(panel.isConnected&&isOpen())panel.hidePopover();},wait);};
+            trigger.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){clearTimeout(timer);timer=setTimeout(open,90);}});
+            trigger.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')close();});
+            panel.addEventListener('pointerenter',()=>clearTimeout(timer));
+            panel.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')close();});
+            trigger.addEventListener('pointerdown',()=>{wasOpen=isOpen();});
+            trigger.addEventListener('click',e=>{e.preventDefault();if(e.pointerType==='touch'&&wasOpen)close(0);else open();});
+            trigger.addEventListener('focus',()=>{if(trigger.matches(':focus-visible'))open();});
+            trigger.addEventListener('blur',()=>close());
+        });
+    }
+    async function priceListForm(branch){
+        const p=await api(`organization/branches/${branch.id}/price-list`);
+        const cash=cents=>new Intl.NumberFormat('en-CA',{style:'currency',currency:p.currency,minimumFractionDigits:0}).format(cents/100);
+        const short=(name,category)=>name.startsWith(category+' – ')?name.slice(category.length+3):name;
+        const total=p.categories.reduce((sum,c)=>sum+c.services.length,0);
+        const count=(id,number,label)=>`<button type="button" class="list-count" data-tip="${id}"><strong>${number}</strong><span>${label}</span></button>`;
+        const tip=(id,name,body,kind='')=>`<div class="tip ${kind}" id="${id}" popover role="group" aria-label="${esc(name)}">${body}</div>`;
+        const categoryTip=`<h3>Categories</h3><ul>${p.categories.map(c=>`<li><span><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span><small>${c.services.length} services, ${c.buffer} min clean-up</small></li>`).join('')}</ul>`;
+        const serviceTip=p.categories.map(c=>`<h3>${esc(c.name)}</h3><ul>${c.services.map(s=>`<li><span>${esc(short(s.name,c.name))}</span><small>${s.duration} min</small><b>${cash(s.price_cents)}</b></li>`).join('')}</ul>`).join('');
+        const packageTip=p.categories.map(c=>[c,p.packages.filter(x=>x.category===c.name)]).filter(([,list])=>list.length).map(([c,list])=>`<h3>${esc(c.name)}</h3><ul>${list.map(x=>`<li><span>${esc(short(x.name,c.name))}</span><small>${x.sessions} sessions${x.saving_cents?`, save ${cash(x.saving_cents)}`:''}</small><b>${cash(x.price_cents)}</b></li>`).join('')}</ul>`).join('');
+        const practitioners=p.team.filter(m=>m.categories.length).map(m=>esc(m.name)).join(' and ');
+        const teamTip=`<p>Three practice logins, so you can try the system as a doctor, a practitioner and the front desk. You can rename or switch them off later.</p><p>New passwords are shown once, right after loading. Copy them then.</p>${p.has_staff?'':`<p>If you untick this, ${practitioners} are still added without logins, because every treatment needs someone to perform it.</p>`}`;
+        const others=p.others.length, otherLabel=`Hide ${others} older ${others===1?'treatment':'treatments'}`;
+        const otherTip=`<p>${others===1?'This treatment is':'These treatments are'} in ${esc(p.branch)} but not on the price list:</p><ul>${p.others.map(name=>`<li><span>${esc(name)}</span></li>`).join('')}</ul><p>Ticked, clients no longer see ${others===1?'it':'them'} on the booking page. Nothing is deleted, and you can switch ${others===1?'it':'them'} back on under Services & pricing.</p>`;
+        openDialog('Load the price list',`<form id="price-list-form"><div class="form-error" role="alert"></div>
+            <p class="list-intro">This adds your clinic’s treatments and prices to <strong>${esc(p.branch)}</strong>. Point at or tap a number to see what is inside.</p>
+            <div class="list-counts">${count('tip-categories',p.categories.length,'categories')}${count('tip-services',total,'services')}${count('tip-packages',p.packages.length,'packages')}</div>
+            ${p.already_loaded?'<p class="list-note">This list is already loaded here. Loading it again puts its prices and session lengths back to the values shown above.</p>':''}
+            <div class="list-option"><label class="check-line"><input type="checkbox" name="with_team" checked> Create a test team</label>${tipButton('tip-team','About the test team')}</div>
+            <ul class="list-team">${p.team.map(m=>`<li><span class="avatar">${esc(initial(m.name.replace(/^Dr\. /,'')))}</span><div><strong>${esc(m.name)}</strong><small>${esc(m.role)}${m.exists?', already here':''}</small></div><p>${m.categories.length?esc(m.categories.join(' and ')):'Bookings and payments'}<small>${esc(m.email)}</small></p></li>`).join('')}</ul>
+            ${others?`<div class="list-option"><label class="check-line"><input type="checkbox" name="hide_others"> ${otherLabel}</label>${tipButton('tip-others','About older treatments')}</div>`:''}
+            ${formFooter('Load price list')}
+            ${tip('tip-categories','Categories',categoryTip)}${tip('tip-services','Services',serviceTip)}${tip('tip-packages','Packages',packageTip)}${tip('tip-team','About the test team',teamTip,'is-note')}${others?tip('tip-others','About older treatments',otherTip,'is-note'):''}</form>`);
+        const f=$('#price-list-form');bindTips(f);
+        f.elements.with_team.addEventListener('change',e=>f.querySelector('.list-team').classList.toggle('is-off',!e.target.checked));
+        f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('[type=submit]');b.disabled=true;b.textContent='Loading…';try{
+            const r=await api(`organization/branches/${branch.id}/price-list`,{method:'POST',body:JSON.stringify({with_team:f.elements.with_team.checked,hide_others:!!f.elements.hide_others?.checked})});
+            const fresh=r.accounts.filter(a=>a.password);
+            const accounts=r.accounts.length?`<h3 class="section-label">${fresh.length?'Test logins. Copy these now, they are not shown again.':'Test logins'}</h3>${simpleTable(r.accounts.map(a=>({name:a.name,role:a.role,email:a.email,password:a.password||'Unchanged'})))}${fresh.length?'<button type="button" class="btn btn-light" id="copy-logins">Copy logins</button>':''}`:'';
+            openDialog('Price list loaded',`<p class="list-intro">${esc(r.message)}${r.practitioners.length?` ${r.practitioners.map(esc).join(' and ')} can be booked Monday to Saturday, 10:00 AM to 7:00 PM.`:''}</p>${accounts}<div class="form-actions"><a class="btn btn-light" target="_blank" rel="noopener" href="/book/${esc(branch.slug)}">Open booking page</a><button class="btn btn-primary" data-switch-branch="${branch.id}">Go to ${esc(p.branch)}</button></div>`);
+            $('#copy-logins')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(fresh.map(a=>`${a.name} (${a.role})\n${a.email}\n${a.password}`).join('\n\n'));toast('Logins copied.');}catch{toast('Copying is blocked here. Select the table and copy it.',true);}});
+            bookingOptions=null;await refreshBootstrap();if(current==='dashboard')await dashboard(navigationId);
+        }catch(err){if(!f.isConnected)return toast(err.message,true);f.querySelector('.form-error').textContent=err.message;b.disabled=false;b.textContent='Load price list →';}};
     }
     function organizationForm(){openDialog('Organization details',`<form id="organization-form"><div class="form-error" role="alert"></div>${fieldHtml('name',{label:'Organization name',type:'text',rules:'required'},organizationData.organization.name)}${formFooter('Save name')}</form>`);$('#organization-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;try{const r=await api('organization',{method:'PUT',body:JSON.stringify({name:f.elements.name.value})});closeDialog();toast(r.message);await refreshBootstrap();await branchesPage(navigationId);}catch(err){f.querySelector('.form-error').textContent=err.message;}};}
     async function membershipForm(){
@@ -209,29 +600,38 @@
         f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('[type=submit]');button.disabled=true;try{const data=Object.fromEntries(new FormData(f));data.active=f.elements.active.checked;const r=await api('organization/memberships',{method:'POST',body:JSON.stringify(data)});closeDialog();toast(r.message);await branchesPage(navigationId);}catch(err){f.querySelector('.form-error').textContent=err.message;button.disabled=false;}};
     }
     async function clientProfile(id){const data=await api(`clients/${id}/profile`);let html=detailHtml(data.client,boot.modules.clients);if('reward_points'in data)html+=`<div class="note-banner">${data.reward_points} available reward points</div>`;for(const [k,v]of Object.entries(data)){if(!Array.isArray(v))continue;const keys=({appointments:['id','starts_at','status'],invoices:['id','number','total_cents'],client_packages:['id','sessions_total','sessions_used','expires_on'],memberships:['id','expires_on','status'],tasks:['title','due_on','status'],photos:['id','caption','stage'],consents:['id','signed_name','signed_at'],treatment_records:['id','assessment','status']}[k]||[]);html+=`<h3 class="section-label">${esc(title(k))}</h3>`+simpleTable(v.map(r=>Object.fromEntries(keys.map(key=>[key,r[key]]))));}openDialog(data.client.name,html);}
-    async function invoiceForm(preset={}){const o=await api('billing/options');openDialog('Create an invoice',`<form id="invoice-form"><div class="form-error" role="alert"></div><div class="form-grid"><label>Client<select name="client_id" class="form-control" required>${o.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label><label>Due date<input name="due_on" class="form-control" type="date" value="${dateOnly()}" required></label><label class="full">Appointment (optional)<select name="appointment_id" class="form-control"><option value="">No appointment</option></select></label></div><h3 class="section-label">Invoice items</h3><div id="invoice-lines"></div><button class="btn btn-light btn-sm" type="button" id="add-invoice-line">+ Add item</button><div class="form-grid" style="margin-top:20px"><label>Discount<input class="form-control" name="discount" type="number" step=".01" min="0" value="0"></label><label>Notes<input class="form-control" name="notes"></label></div><div id="invoice-total" class="invoice-summary"></div><p class="form-hint">Invoices are immutable once issued. Product stock is deducted and package/membership entitlements are created when the invoice is issued; payment balances are tracked separately.</p>${formFooter('Issue invoice')}</form>`);
+    async function invoiceForm(preset={}){const o=await api('billing/options');openDialog('Create an invoice',`<form id="invoice-form"><div class="form-error" role="alert"></div><div class="form-grid"><label>Client<select name="client_id" class="form-control" required>${o.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label><label>Due date<input name="due_on" class="form-control" type="date" value="${dateOnly()}" required></label><fieldset class="full visit-picks"><legend>Visits on this invoice <small>(tick one or more)</small></legend><div id="invoice-visits"></div></fieldset></div><h3 class="section-label">Invoice items</h3><div id="invoice-lines"></div><button class="btn btn-light btn-sm" type="button" id="add-invoice-line">+ Add item</button><div class="form-grid" style="margin-top:20px"><label>Discount<input class="form-control" name="discount" type="number" step=".01" min="0" value="0"></label><label>Notes<input class="form-control" name="notes"></label></div><div id="invoice-total" class="invoice-summary"></div><p class="form-hint">Invoices are immutable once issued. Product stock is deducted and package/membership entitlements are created when the invoice is issued; payment balances are tracked separately.</p>${formFooter('Issue invoice')}</form>`);
         const form=$('#invoice-form'),requestId=crypto.randomUUID();const catalogs={service:o.services,product:o.products,package:o.packages,membership:o.membership_plans};
-        function total(){let cents=Number(o.appointments.find(a=>a.id===Number(form.elements.appointment_id.value))?.price_cents||0);form.querySelectorAll('.invoice-line').forEach(line=>{const type=line.querySelector('.item-type').value;const item=catalogs[type].find(x=>x.id===Number(line.querySelector('.item-id').value));cents+=(item?.price_cents||0)*Number(line.querySelector('.item-quantity').value||0);});const discounted=Math.max(0,cents-Math.round(Number(form.elements.discount.value||0)*100));$('#invoice-total').textContent=`Subtotal ${money(cents)} · Tax ${boot.settings.tax_percent}% · Total ${money(discounted+Math.round(discounted*Number(boot.settings.tax_percent)/100))}`;}
-        function appointmentOptions(){form.elements.appointment_id.innerHTML='<option value="">No appointment</option>'+o.appointments.filter(a=>a.client_id===Number(form.elements.client_id.value)).map(a=>`<option value="${a.id}">#${a.id} · ${esc(a.starts_at)} · ${money(a.price_cents)}</option>`).join('');total();}
-        function addLine(){const line=document.createElement('div');line.className='invoice-line';line.innerHTML=`<select class="form-control item-type" aria-label="Item type">${Object.keys(catalogs).map(k=>`<option value="${k}">${title(k)}</option>`).join('')}</select><select class="form-control item-id" aria-label="Item" required></select><input class="form-control item-quantity" type="number" min="1" max="100" value="1" aria-label="Quantity" required><button class="icon-button" type="button" aria-label="Remove item">×</button>`;const populate=()=>{line.querySelector('.item-id').innerHTML=catalogs[line.querySelector('.item-type').value].map(i=>`<option value="${i.id}">${esc(i.name)} · ${money(i.price_cents)}</option>`).join('');total();};line.querySelector('.item-type').addEventListener('change',populate);line.querySelector('button').onclick=()=>{line.remove();total();};$('#invoice-lines').append(line);populate();}
-        $('#add-invoice-line').onclick=addLine;form.elements.client_id.onchange=appointmentOptions;form.addEventListener('input',total);form.addEventListener('change',total);if(preset.client_id)form.elements.client_id.value=preset.client_id;appointmentOptions();if(preset.appointment_id){form.elements.appointment_id.value=preset.appointment_id;total();}
-        form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('[type=submit]');button.disabled=true;try{const payload=Object.fromEntries(new FormData(form));payload.appointment_id=payload.appointment_id||null;payload.lines=Array.from(form.querySelectorAll('.invoice-line')).map(l=>({type:l.querySelector('.item-type').value,item_id:Number(l.querySelector('.item-id').value),quantity:Number(l.querySelector('.item-quantity').value)}));payload.request_id=requestId;const r=await api('billing/invoices',{method:'POST',body:JSON.stringify(payload)});closeDialog();toast(r.message);await reloadCurrent();if(preset.appointment_id)await invoiceDetail(r.id);}catch(err){form.querySelector('.form-error').textContent=err.message;button.disabled=false;}};
+        function picked(){return Array.from(form.querySelectorAll('[name="appointment_ids[]"]:checked')).map(x=>Number(x.value));}
+        function total(){let cents=picked().reduce((sum,id)=>sum+Number(o.appointments.find(a=>a.id===id)?.price_cents||0),0);form.querySelectorAll('.invoice-line').forEach(line=>{const type=line.querySelector('.item-type').value;const item=catalogs[type].find(x=>x.id===Number(line.querySelector('.item-id').value));cents+=(item?.price_cents||0)*Number(line.querySelector('.item-quantity').value||0);});const discounted=Math.max(0,cents-Math.round(Number(form.elements.discount.value||0)*100));$('#invoice-total').textContent=`Subtotal ${money(cents)} · Tax ${boot.settings.tax_percent}% · Total ${money(discounted+Math.round(discounted*Number(boot.settings.tax_percent)/100))}`;}
+        function appointmentOptions(){const visits=o.appointments.filter(a=>a.client_id===Number(form.elements.client_id.value)).sort((a,b)=>String(b.starts_at).localeCompare(String(a.starts_at)));const names=Object.fromEntries(o.services.map(x=>[x.id,x.name]));$('#invoice-visits').innerHTML=visits.length?visits.map(a=>`<label class="visit-pick"><input type="checkbox" name="appointment_ids[]" value="${a.id}"><span><strong>AM-${String(a.id).padStart(6,'0')} · ${esc(names[a.service_id]||'Visit')}</strong><small>${esc(new Date(String(a.starts_at).replace(" ","T")).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))} · ${money(a.price_cents)}</small></span></label>`).join(''):'<p class="muted">No open visits for this client. Add items below.</p>';total();}
+        function addLine(){const line=document.createElement('div');line.className='invoice-line';line.innerHTML=`<select class="form-control item-type" aria-label="Item type">${Object.keys(catalogs).map(k=>`<option value="${k}">${title(k)}</option>`).join('')}</select><select class="form-control item-id" aria-label="Item" required></select><input class="form-control item-quantity" type="number" min="1" max="100" value="1" aria-label="Quantity" required><button class="icon-button" type="button" aria-label="Remove item">×</button>`;const populate=()=>{line.querySelector('.item-id').innerHTML=catalogs[line.querySelector('.item-type').value].map(i=>`<option value="${i.id}">${esc(i.name)} · ${money(i.price_cents)}</option>`).join('');total();};line.querySelector('.item-type').addEventListener('change',populate);line.querySelector('.icon-button').onclick=()=>{line.remove();total();};$('#invoice-lines').append(line);populate();}
+        $('#add-invoice-line').onclick=addLine;form.elements.client_id.onchange=appointmentOptions;form.addEventListener('input',total);form.addEventListener('change',total);if(preset.client_id)form.elements.client_id.value=preset.client_id;appointmentOptions();if(preset.appointment_id){const box=form.querySelector(`[name="appointment_ids[]"][value="${preset.appointment_id}"]`);if(box)box.checked=true;total();}
+        form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('[type=submit]');button.disabled=true;try{const payload=Object.fromEntries(new FormData(form));delete payload['appointment_ids[]'];payload.appointment_id=null;payload.appointment_ids=picked();payload.lines=Array.from(form.querySelectorAll('.invoice-line')).map(l=>({type:l.querySelector('.item-type').value,item_id:Number(l.querySelector('.item-id').value),quantity:Number(l.querySelector('.item-quantity').value)}));payload.request_id=requestId;const r=await api('billing/invoices',{method:'POST',body:JSON.stringify(payload)});closeDialog();toast(r.message);await reloadCurrent();if(preset.appointment_id)await invoiceDetail(r.id);}catch(err){form.querySelector('.form-error').textContent=err.message;button.disabled=false;}};
     }
     async function invoiceDetail(id){const d=await api(`billing/invoices/${id}`);const paid=d.payments.reduce((s,p)=>s+p.amount_cents,0);openDialog(d.invoice.number,`<h3>${esc(boot.settings.clinic_name)}</h3><p class="muted">${esc(d.client.name)} · Due ${esc(d.invoice.due_on)}</p>${simpleTable(d.lines.map(l=>({description:l.description,quantity:l.quantity,unit_price_cents:l.unit_price_cents,total_cents:l.total_cents})))}<div class="invoice-summary">Subtotal ${money(d.invoice.subtotal_cents)}<br>Discount ${money(d.invoice.discount_cents)} · Tax ${money(d.invoice.tax_cents)}<br><strong>Total ${money(d.invoice.total_cents)} · Balance ${money(d.invoice.total_cents-paid)}</strong></div><h3 class="section-label">Payment history</h3>${simpleTable(d.payments.map(p=>({id:p.id,method:p.method,amount_cents:p.amount_cents,reference:p.reference,created_at:p.created_at})))}<div class="form-actions"><a class="btn btn-light" target="_blank" rel="noopener" href="/api/billing/invoices/${id}/pdf">Download PDF</a><button class="btn btn-light" id="print-invoice">Print invoice</button>${boot.modules.invoices.can_edit?`<button class="btn btn-primary" data-payment="${id}">Record payment / refund</button>`:''}</div>`);$('#print-invoice').onclick=()=>window.print();}
-    async function paymentForm(id){const [o,d]=await Promise.all([api('billing/options'),api(`billing/invoices/${id}`)]);const balance=d.invoice.total_cents-d.payments.reduce((s,p)=>s+p.amount_cents,0),requestId=crypto.randomUUID();openDialog('Record cash payment · '+d.invoice.number,`<form id="payment-form"><div class="form-error" role="alert"></div><div class="note-banner">Balance ${money(balance)}. Cash only. Record cash received or a cash refund against the original receipt.</div><div class="form-grid"><label>Amount<input class="form-control" name="amount" type="number" min=".01" step=".01" value="${Math.max(0,balance)/100}" required></label><label>Payment method<select class="form-control" name="payment_method_id">${o.payment_methods.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label>Reference<input name="reference" class="form-control"></label><label>Transaction<select name="refund_of" class="form-control"><option value="">Receive payment</option>${d.payments.filter(p=>p.amount_cents>0).map(p=>`<option value="${p.id}">Refund payment #${p.id} · ${money(p.amount_cents)}</option>`).join('')}</select></label></div>${formFooter('Record transaction')}</form>`);$('#payment-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('[type=submit]');button.disabled=true;try{const payload=Object.fromEntries(new FormData(f));payload.refund_of=payload.refund_of||null;payload.request_id=requestId;const r=await api(`billing/invoices/${id}/payments`,{method:'POST',body:JSON.stringify(payload)});closeDialog();toast(r.message);await reloadCurrent();}catch(err){f.querySelector('.form-error').textContent=err.message;button.disabled=false;}};}
+    async function paymentForm(id){const [o,d]=await Promise.all([api('billing/options'),api(`billing/invoices/${id}`)]);const balance=d.invoice.total_cents-d.payments.reduce((s,p)=>s+p.amount_cents,0),requestId=crypto.randomUUID();openDialog('Record payment · '+d.invoice.number,`<form id="payment-form"><div class="form-error" role="alert"></div><div class="note-banner">Balance ${money(balance)}. Take cash, or a gift card code. Cash refunds go against the original receipt.</div><div class="form-grid"><label>Amount<input class="form-control" name="amount" type="number" min=".01" step=".01" value="${Math.max(0,balance)/100}" required></label><label>Payment method<select class="form-control" name="payment_method_id">${o.payment_methods.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label class="gift-code" hidden>Gift card code<input name="gift_card_code" class="form-control" placeholder="AROMA-XXXX-XXXX" autocomplete="off"><small class="muted">If the card holds less than the amount, only its balance is taken.</small></label><label>Reference<input name="reference" class="form-control"></label><label>Transaction<select name="refund_of" class="form-control"><option value="">Receive payment</option>${d.payments.filter(p=>p.amount_cents>0).map(p=>`<option value="${p.id}">Refund payment #${p.id} · ${money(p.amount_cents)}</option>`).join('')}</select></label></div>${formFooter('Record transaction')}</form>`);{const pf=$('#payment-form'),gift=pf.querySelector('.gift-code'),sync=()=>{const isGift=pf.elements.payment_method_id.selectedOptions[0]?.textContent==='Gift card';gift.hidden=!isGift;pf.elements.gift_card_code.required=isGift;pf.elements.reference.closest('label').hidden=isGift;};pf.elements.payment_method_id.onchange=sync;sync();}$('#payment-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('[type=submit]');button.disabled=true;try{const payload=Object.fromEntries(new FormData(f));payload.refund_of=payload.refund_of||null;payload.request_id=requestId;const r=await api(`billing/invoices/${id}/payments`,{method:'POST',body:JSON.stringify(payload)});closeDialog();toast(r.message);await reloadCurrent();}catch(err){f.querySelector('.form-error').textContent=err.message;button.disabled=false;}};}
     document.addEventListener('click',async event=>{
         const target=event.target.closest('button,a');if(!target)return;
         try {
+            if(window.ClinicPlus&&await window.ClinicPlus.click(target,event))return;
             if(target.dataset.route){event.preventDefault();closeDialog();await navigate(target.dataset.route);}
             else if(target.dataset.expand){const el=document.getElementById(target.dataset.expand);el.hidden=!el.hidden;target.setAttribute('aria-expanded',String(!el.hidden));}
             else if(target.hasAttribute('data-close'))closeDialog();
             else if(target.dataset.new)await editRecord(target.dataset.new);
             else if(target.dataset.edit)await editRecord(current,rows.find(r=>r.id===Number(target.dataset.edit)));
+            else if(target.dataset.detail&&current==='users')await userDetail(rows.find(r=>r.id===Number(target.dataset.detail)));
+            else if(target.dataset.detail&&current==='consents')consentDetail(rows.find(r=>r.id===Number(target.dataset.detail)));
             else if(target.dataset.detail){const r=rows.find(r=>r.id===Number(target.dataset.detail));openDialog(boot.modules[current].title,detailHtml(r,boot.modules[current])+(current==='photos'?`<a class="btn btn-light" href="/api/photos/${r.id}/file" target="_blank" rel="noopener">Open private file ↗</a>`:''));}
+            else if(target.dataset.delete)await deleteRecord(current,Number(target.dataset.delete));
+            else if(target.dataset.hours)await hoursForm(Number(target.dataset.hours));
             else if(target.dataset.page){page=Number(target.dataset.page);await loadRows();}
+            else if(target.dataset.roleStatus)await toggleRole(rows.find(r=>r.id===Number(target.dataset.roleStatus)),target);
+            else if(target.dataset.roleDelete)deleteRole(rows.find(r=>r.id===Number(target.dataset.roleDelete)));
             else if(target.dataset.role)await roleForm(rows.find(r=>r.id===Number(target.dataset.role)));
             else if(target.dataset.booking)bookingDetail(rows.find(r=>r.id===Number(target.dataset.booking)));
-            else if(target.dataset.editBooking)await editRecord('appointments',rows.find(r=>r.id===Number(target.dataset.editBooking)));
+            else if(target.dataset.editBooking)await editRecord('appointments',rows.find(r=>r.id===Number(target.dataset.editBooking))||(shownBooking?.id===Number(target.dataset.editBooking)?shownBooking:null));
+            else if(target.dataset.setStatus)await setBookingStatus(target.dataset.bookingId,target.dataset.setStatus);
             else if(target.dataset.document)await editRecord('treatment_records',{}, {appointment_id:target.dataset.document});
             else if(target.dataset.consent)await editRecord('consents',{}, {appointment_id:target.dataset.consent,client_id:target.dataset.clientId});
             else if(target.dataset.invoice)await invoiceDetail(target.dataset.invoice);
@@ -241,16 +641,49 @@
             else if(target.dataset.prepare){const r=await api(`campaigns/${target.dataset.prepare}/prepare`,{method:'POST'});toast(r.message);await reloadCurrent();}
             else if(target.dataset.convert){const r=await api(`leads/${target.dataset.convert}/convert`,{method:'POST'});toast(r.message);await reloadCurrent();}
             else if(target.dataset.waitlist){const r=rows.find(x=>x.id===Number(target.dataset.waitlist));await editRecord('appointments',{}, {client_id:r.client_id,service_id:r.service_id,waitlist_id:r.id,starts_at:r.preferred_date+'T09:00',notes:r.notes});}
-            else if(target.dataset.priceList)priceListForm(organizationData.branches.find(b=>b.id===Number(target.dataset.priceList)));
+            else if(target.hasAttribute('data-load-prices'))await priceListForm(boot.branches.find(b=>b.id===Number(boot.selected_branch)));
+            else if(target.dataset.priceList)await priceListForm(organizationData.branches.find(b=>b.id===Number(target.dataset.priceList)));
             else if(target.dataset.editBranch)branchForm(organizationData.branches.find(b=>b.id===Number(target.dataset.editBranch)));
             else if(target.dataset.switchBranch)await switchBranch(target.dataset.switchBranch);
         }catch(error){toast(error.message,true);}
     });
+    const hint=document.createElement('div');let hinted=null;
+    hint.className='hint';hint.setAttribute('popover','manual');hint.setAttribute('aria-hidden','true');document.body.append(hint);
+    function showHint(target) {
+        if(target===hinted)return;hideHint();if(!target||!hint.showPopover)return;
+        hinted=target;hint.textContent=target.dataset.hint;hint.showPopover();
+        const t=target.getBoundingClientRect(),above=t.top-hint.offsetHeight-8;
+        hint.style.left=Math.max(8,Math.min(t.left+t.width/2-hint.offsetWidth/2,innerWidth-hint.offsetWidth-8))+'px';hint.style.top=(above<8?t.bottom+8:above)+'px';
+    }
+    function hideHint() { hinted=null;if(hint.matches(':popover-open'))hint.hidePopover(); }
+    document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')showHint(e.target.closest?.('[data-hint]'));});
+    document.addEventListener('focusin',e=>showHint(e.target.matches(':focus-visible')?e.target.closest('[data-hint]'):null));
+    document.addEventListener('click',hideHint,true);document.addEventListener('scroll',hideHint,true);document.addEventListener('keydown',e=>{if(e.key==='Escape')hideHint();});
     let searchTimer;document.addEventListener('input',event=>{if(event.target.id==='record-search'){clearTimeout(searchTimer);search=event.target.value;page=1;searchTimer=setTimeout(()=>loadRows().catch(e=>toast(e.message,true)),300);}});
     $('#close-editor').onclick=closeDialog;$('#menu-toggle').onclick=()=>document.body.classList.toggle('sidebar-open');$('#sidebar-scrim').onclick=()=>document.body.classList.remove('sidebar-open');
     $('#branch-selector').addEventListener('change',e=>switchBranch(e.target.value).catch(err=>{toast(err.message,true);$('#branch-selector').value=String(boot.selected_branch);}));
-    $('#module-search').addEventListener('input',e=>{const term=e.target.value.toLowerCase();document.querySelectorAll('#navigation .nav-item').forEach(el=>{el.hidden=!!term&&!el.textContent.toLowerCase().includes(term);});if(term)document.querySelectorAll('.nav-children').forEach(el=>el.hidden=false);});
-    document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#module-search').focus();}});
+    function filterMenu(value) {
+        const term=value.trim().toLowerCase(), nav=$('#navigation'), label=item=>item.querySelector(':scope > .nav-row').textContent.toLowerCase();
+        if(term&&!nav.dataset.searching){nav.dataset.searching='true';nav.querySelectorAll('.nav-children').forEach(el=>{el.dataset.wasHidden=el.hidden;});}
+        nav.querySelectorAll('.nav-item').forEach(item=>{
+            const parent=item.parentElement.closest('.nav-item');
+            item.hidden=!!term&&!item.textContent.toLowerCase().includes(term)&&!(parent&&label(parent).includes(term));
+            item.classList.toggle('is-match',!!term&&label(item).includes(term));
+        });
+        nav.querySelectorAll('.nav-group').forEach(group=>{group.hidden=!!term&&!group.querySelector('.nav-item:not([hidden])');});
+        nav.querySelectorAll('.nav-children').forEach(el=>{if(term)el.hidden=false;else if(el.dataset.wasHidden)el.hidden=el.dataset.wasHidden==='true';});
+        if(!term)delete nav.dataset.searching;
+        const none=!!term&&!nav.querySelector('.nav-item:not([hidden])');
+        $('#menu-none').hidden=!none;$('#menu-none').textContent=none?`Nothing in the menu matches “${value.trim()}”.`:'';
+    }
+    $('#module-search').addEventListener('input',e=>filterMenu(e.target.value));
+    $('#module-search').addEventListener('keydown',e=>{
+        if(e.key==='Escape'){e.target.value='';filterMenu('');}
+        if(e.key==='Enter'){const link=$('#navigation .is-match > .nav-row a')||$('#navigation .nav-item:not([hidden]) a');if(e.target.value.trim()&&link){e.preventDefault();link.click();e.target.blur();}}
+    });
+    document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();if(innerWidth<=760)document.body.classList.add('sidebar-open');$('#module-search').focus();}});
     window.addEventListener('popstate',()=>navigate(location.pathname.split('/')[2]||'dashboard',false));
+    window.ClinicPlus?.init({api,esc,icon,title,money,badge,toast,openDialog,closeDialog,heading,panel,empty,navigate,reloadCurrent,editRecord,clock,dateOnly,bookingDetail,invoiceDetail,invoiceForm,paymentForm,simpleTable,newButton,subnav,refreshBootstrap,
+        boot:()=>boot,current:()=>current,run:()=>navigationId,setRows:list=>{rows=list;},rows:()=>rows,setCurrent:module=>{current=module;navigationId++;return navigationId;}});
     refreshBootstrap().then(()=>{const first=items=>{for(const item of items){if(item.module)return item.module;const nested=first(item.children);if(nested)return nested;}};const requested=location.pathname.split('/')[2];return navigate(requested||(boot.permissions.dashboard?'dashboard':first(boot.menu)||'unavailable'),false);}).catch(e=>{$('#content').innerHTML=empty('Workspace unavailable',e.message);});
 })();

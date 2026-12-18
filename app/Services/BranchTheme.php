@@ -6,12 +6,15 @@ use Illuminate\Validation\ValidationException;
 
 class BranchTheme
 {
+    /** Aroma's pink, used by every branch that has not picked another scheme. */
+    public const DEFAULT = 'blossom';
+
     public function current(): array
     {
         $context = app(BranchContext::class);
         $settings = $context->branchId && ! $context->aggregate ? BranchDB::table('settings')->whereIn('key', ['theme_key','theme_primary','theme_sidebar','theme_background'])->pluck('value','key')->all() : [];
-        $key = $settings['theme_key'] ?? 'sage';
-        $palette = config('clinic_themes.'.$key, config('clinic_themes.sage'));
+        $key = $settings['theme_key'] ?? self::DEFAULT;
+        $palette = config('clinic_themes.'.$key, config('clinic_themes.'.self::DEFAULT));
         if ($key === 'custom') {
             foreach (['primary','sidebar','background'] as $color) {
                 if (preg_match('/^#[0-9a-fA-F]{6}$/', $settings['theme_'.$color] ?? '')) { $palette[$color] = $settings['theme_'.$color]; }

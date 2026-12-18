@@ -52,7 +52,25 @@ class PublicAvailabilityTest extends TestCase
         foreach (['11:45', '12:15', '15:00', '16:45', '18:15'] as $free) {
             $this->assertContains($free, $slots);
         }
-        $this->assertSame(['date', 'slots'], array_keys($result->json('days.0')));
+        $this->assertSame(['date', 'slots', 'reason', 'notice'], array_keys($result->json('days.0')));
+    }
+
+    public function test_an_empty_day_says_why_and_notice_marks_hidden_times(): void
+    {
+        $path = '/book/aroma-north-york/slots?service_id=2&staff_id=1&date=2026-11-09';
+        DB::table('appointments')->update(['status' => 'cancelled']);
+        DB::table('blocked_times')->insert(['branch_id' => 1, 'staff_id' => 1, 'starts_at' => '2026-11-10 00:00', 'ends_at' => '2026-11-11 00:00', 'reason' => 'Course']);
+        $days = $this->getJson($path)->assertOk()->json('days');
+        $this->assertSame([null, true], [$days[0]['reason'], $days[0]['notice']], 'Monday is open, but 12 hours notice hides its first times.');
+        $this->assertSame(['full', false], [$days[1]['reason'], $days[1]['notice']]);
+        $this->assertSame([null, false], [$days[2]['reason'], $days[2]['notice']]);
+        $this->assertSame([[], 'closed'], [$days[6]['slots'], $days[6]['reason']]);
+
+        DB::table('settings')->where('key', 'booking_notice_hours')->update(['value' => '40']);
+        $days = $this->getJson($path)->assertOk()->json('days');
+        $this->assertSame([[], 'soon', true], [$days[0]['slots'], $days[0]['reason'], $days[0]['notice']]);
+        $this->assertSame(['full', false], [$days[1]['reason'], $days[1]['notice']], 'Times the notice hides on a blocked day were never open, so they are not mentioned.');
+        $this->assertSame([null, false], [$days[2]['reason'], $days[2]['notice']]);
     }
 
     public function test_only_bookable_services_eligible_practitioners_and_active_resources_return_times(): void

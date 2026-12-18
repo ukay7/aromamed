@@ -9,6 +9,12 @@ class Role extends Model
 {
     protected $fillable = ['name', 'description'];
 
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['is_owner' => 'boolean', 'active' => 'boolean'];
+    }
+
     public function permissions(): BelongsToMany
     {
         return $this->belongsToMany(Permission::class);

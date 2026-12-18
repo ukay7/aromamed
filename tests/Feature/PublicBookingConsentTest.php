@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Database\Seeders\ClinicSeeder;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
@@ -31,10 +32,10 @@ class PublicBookingConsentTest extends TestCase
         $template = DB::table('form_templates')->where('branch_id', 1)->first();
         DB::table('services')->where('id', 1)->update(['booking_consent_template_id' => $template->id]);
         $this->postJson('/book/aroma-north-york', $this->booking())
-            ->assertUnprocessable()->assertJsonValidationErrors(['consent_version', 'signed_name', 'consent_accepted']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['consent_version', 'signed_name', 'signature', 'consent_accepted']);
         $signature = [
             'consent_template_id' => $template->id, 'consent_version' => $template->version,
-            'signed_name' => 'Online Guest', 'consent_accepted' => true, 'consent_responses' => 'Reviewed in full.',
+            'signed_name' => 'Online Guest', 'signature' => self::SIGNATURE, 'consent_accepted' => true, 'consent_responses' => 'Reviewed in full.',
         ];
         $this->postJson('/book/aroma-north-york', ['consent_version' => 0] + $signature + $this->booking())
             ->assertUnprocessable()->assertJsonValidationErrors('consent_version');
@@ -50,9 +51,32 @@ class PublicBookingConsentTest extends TestCase
         $this->assertDatabaseMissing('client_packages', ['client_id' => $clientId]);
         $this->assertDatabaseHas('consents', [
             'branch_id' => 1, 'appointment_id' => $appointment->id, 'client_id' => $clientId,
-            'signed_name' => 'Online Guest', 'recorded_by' => null, 'responses' => 'Reviewed in full.',
+            'signed_name' => 'Online Guest', 'signature' => self::SIGNATURE, 'recorded_by' => null, 'responses' => 'Reviewed in full.',
             'version' => $template->version, 'form_template_id' => $template->id, 'template_snapshot' => $template->content,
         ]);
+    }
+
+    public function test_a_consent_needs_a_real_drawn_signature_online_and_at_the_clinic(): void
+    {
+        $template = DB::table('form_templates')->where('branch_id', 1)->first();
+        DB::table('services')->where('id', 1)->update(['booking_consent_template_id' => $template->id]);
+        $online = ['consent_template_id' => $template->id, 'consent_version' => $template->version, 'signed_name' => 'Online Guest', 'consent_accepted' => true] + $this->booking();
+        $clinic = ['client_id' => 1, 'form_template_id' => $template->id, 'responses' => 'None', 'signed_name' => 'Amelia Parker', 'acknowledged' => true];
+        $owner = User::where('email', 'owner@aroma.local')->firstOrFail();
+        $count = DB::table('consents')->count();
+
+        foreach ([
+            'nothing' => '', 'plain text' => 'Online Guest', 'an image' => 'data:image/png;base64,iVBORw0KGgo=', 'no strokes' => '{"w":4800,"h":1900,"strokes":[]}',
+            'a dot' => '{"w":4800,"h":1900,"strokes":[[600,600]]}', 'outside the box' => '{"w":4800,"h":1900,"strokes":[[0,0,4800,1901]]}',
+            'markup' => '{"w":4800,"h":1900,"strokes":[[0,0,"<b>",900]]}', 'an extra key' => '{"w":4800,"h":1900,"strokes":[[0,0,4800,1900]],"x":1}',
+        ] as $case => $signature) {
+            $this->postJson('/book/aroma-north-york', ['signature' => $signature] + $online)->assertJsonValidationErrors('signature', 'errors', $case);
+            $this->actingAs($owner)->postJson('/api/modules/consents', ['signature' => $signature] + $clinic)->assertJsonValidationErrors('signature', 'errors', $case);
+        }
+        $this->assertSame($count, DB::table('consents')->count());
+
+        $id = $this->postJson('/api/modules/consents', ['signature' => self::SIGNATURE] + $clinic)->assertOk()->json('id');
+        $this->assertSame(self::SIGNATURE, collect($this->getJson('/api/modules/consents')->assertOk()->json('rows'))->firstWhere('id', $id)['signature']);
     }
 
     public function test_only_active_packages_for_online_services_and_assigned_active_forms_are_public(): void

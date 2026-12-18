@@ -15,7 +15,7 @@
         const select=section.querySelector('select');
         Object.entries(boot.themes).forEach(([key,theme])=>select.add(new Option(theme.label,key)));
         select.add(new Option('Custom colors','custom'));
-        select.value=data.theme_key||'sage';
+        select.value=data.theme_key||'blossom';
         const custom=section.querySelector('.theme-custom');
         colors.forEach(key=>{
             const label=document.createElement('label');label.textContent=key[0].toUpperCase()+key.slice(1)+' color';

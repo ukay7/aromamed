@@ -22,10 +22,14 @@ class BookingDocuments
         $settings = BranchDB::table('settings')->pluck('value', 'key');
         $branch = \Illuminate\Support\Facades\DB::table('branches')->find(app(BranchContext::class)->branchId);
 
+        $brand = ClinicBrand::card($branch?->id);
+
         return [
-            'name' => $settings['clinic_name'] ?? 'Aroma Med Spa', 'branch' => $branch?->name, 'location' => $settings['location'] ?? $branch?->location,
-            'phone' => $settings['phone'] ?? '', 'email' => $settings['email'] ?? '', 'currency' => $settings['currency'] ?? 'CAD',
+            'name' => $brand['name'], 'branch' => $branch?->name, 'location' => $settings['location'] ?? $branch?->location,
+            'phone' => $brand['phone'] ?? '', 'email' => $brand['email'] ?? '', 'currency' => $settings['currency'] ?? 'CAD',
             'timezone' => $settings['timezone'] ?? config('app.timezone'), 'tax_percent' => (float) ($settings['tax_percent'] ?? 0),
+            'legal_name' => $brand['legal_name'], 'tagline' => $brand['tagline'], 'address' => $brand['address'], 'website' => $brand['website_label'],
+            'tax_number' => $brand['tax_number'], 'footer' => $brand['invoice_footer'], 'logo' => ClinicBrand::invoiceLogoData($branch?->id),
         ];
     }
 
@@ -38,7 +42,9 @@ class BookingDocuments
         }
         $client = BranchDB::table('clients')->find($row->client_id);
         $service = BranchDB::table('services')->find($row->service_id);
-        $invoice = BranchDB::table('invoices')->where('appointment_id', $id)->first(['id', 'number', 'total_cents']);
+        $invoice = BranchDB::table('invoices')->where(fn ($query) => $query->where('appointment_id', $id)
+            ->orWhereIn('id', BranchDB::table('invoice_lines')->where('item_type', 'appointment')->where('item_id', $id)->select('invoice_id')))
+            ->orderBy('id')->first(['id', 'number', 'total_cents']);
         $paid = $invoice ? (int) BranchDB::table('payments')->where('invoice_id', $invoice->id)->sum('amount_cents') : 0;
         $package = $row->client_package_id ? BranchDB::table('client_packages')->join('packages', 'packages.id', '=', 'client_packages.package_id')
             ->where('client_packages.id', $row->client_package_id)->value('packages.name') : null;
@@ -47,7 +53,7 @@ class BookingDocuments
             'id' => $row->id, 'reference' => self::reference($row->id), 'status' => $row->status, 'notes' => $row->notes,
             'starts_at' => CarbonImmutable::parse($row->starts_at), 'ends_at' => CarbonImmutable::parse($row->ends_at),
             'duration' => (int) $row->duration, 'buffer' => (int) $row->buffer, 'price_cents' => (int) $row->price_cents,
-            'service' => $service?->name, 'practitioner' => BranchDB::table('staff')->where('id', $row->staff_id)->value('name'),
+            'service' => $service?->name, 'practitioner' => PractitionerName::displayById((int) $row->staff_id),
             'client' => ['name' => $client?->name, 'email' => $client?->email, 'phone' => $client?->phone],
             'package' => $package,
             'invoice' => $invoice ? ['id' => $invoice->id, 'number' => $invoice->number, 'total_cents' => (int) $invoice->total_cents, 'balance_cents' => (int) $invoice->total_cents - $paid] : null,
@@ -63,14 +69,30 @@ class BookingDocuments
             return null;
         }
         $payments = BranchDB::table('payments')->join('payment_methods', 'payments.payment_method_id', '=', 'payment_methods.id')
-            ->where('invoice_id', $id)->orderBy('payments.id')->get(['payments.id', 'payments.amount_cents', 'payments.reference', 'payments.created_at', 'payment_methods.name as method']);
+            ->where('invoice_id', $id)->orderBy('payments.id')->get(['payments.id', 'payments.amount_cents', 'payments.reference', 'payments.refund_of', 'payments.created_at', 'payment_methods.name as method']);
         $paid = (int) $payments->sum('amount_cents');
+        $lines = BranchDB::table('invoice_lines')->where('invoice_id', $id)->orderBy('id')->get();
+        $visitIds = $lines->where('item_type', 'appointment')->pluck('item_id')->push($invoice->appointment_id)->filter()->map(fn ($visit): int => (int) $visit)->unique()->sort()->values();
+        $visits = BranchDB::table('appointments')->leftJoin('clients', 'clients.id', '=', 'appointments.client_id')->whereIn('appointments.id', $visitIds)
+            ->get(['appointments.id', 'appointments.starts_at', 'appointments.staff_id', 'appointments.client_id', 'clients.name as client'])->keyBy('id');
+        $lines = $lines->map(function (object $line) use ($visits, $invoice): object {
+            $visit = $line->item_type === 'appointment' ? $visits->get($line->item_id) : null;
+            $line->detail = $visit ? implode(' · ', array_filter([
+                CarbonImmutable::parse($visit->starts_at)->format('D, M j, Y · g:i A'),
+                PractitionerName::displayById((int) $visit->staff_id),
+                (int) $visit->client_id !== (int) $invoice->client_id ? 'for '.$visit->client : null,
+            ])) : null;
+
+            return $line;
+        });
 
         return [
             'invoice' => $invoice, 'client' => BranchDB::table('clients')->find($invoice->client_id),
-            'lines' => BranchDB::table('invoice_lines')->where('invoice_id', $id)->get(), 'payments' => $payments,
+            'lines' => $lines, 'payments' => $payments,
             'paid_cents' => $paid, 'balance_cents' => (int) $invoice->total_cents - $paid,
             'booking_reference' => $invoice->appointment_id ? self::reference((int) $invoice->appointment_id) : null,
+            'order' => BranchDB::table('orders')->where('invoice_id', $id)->first(['id', 'number', 'source']),
+            'visit_references' => $visitIds->map(fn (int $visit): string => self::reference($visit))->all(),
         ];
     }
 

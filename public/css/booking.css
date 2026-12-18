@@ -1,7 +1,7 @@
 /* Aroma Med Spa: customer booking */
 
 :root {
-    --brand: #6b2f50;
+    --brand: var(--sage, #6b2f50);
     --brand-deep: color-mix(in srgb, var(--brand) 72%, #150a10);
     --brand-soft: color-mix(in srgb, var(--brand) 7%, #fff);
     --brand-tint: color-mix(in srgb, var(--brand) 14%, #fff);
@@ -156,8 +156,8 @@ a { color: inherit; }
 .masthead.is-scrolled { border-bottom-color: var(--line); box-shadow: 0 8px 30px -20px rgba(36, 26, 32, .3); }
 .mast-inner { display: flex; align-items: center; justify-content: space-between; height: 74px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
-.brand-mark { width: 34px; height: 34px; fill: var(--brand); transition: transform .6s var(--spring); }
-.brand:hover .brand-mark { transform: rotate(-8deg) scale(1.06); }
+.brand-logo { width: 34px; height: auto; transition: transform .6s var(--spring); }
+.brand:hover .brand-logo { transform: rotate(-6deg) scale(1.06); }
 .brand-word { display: flex; flex-direction: column; font: 600 1.85rem/.82 var(--serif); letter-spacing: -.02em; }
 .brand-word small { margin-top: 5px; font: 700 .56rem/1 var(--sans); letter-spacing: .42em; text-transform: uppercase; color: var(--muted); }
 .mast-nav { display: flex; align-items: center; gap: 14px; }
@@ -456,12 +456,15 @@ a { color: inherit; }
 .day-num { font: 600 1.9rem/1.05 var(--serif); }
 .day-count { margin-top: 4px; padding: 3px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: .68rem; font-weight: 800; white-space: nowrap; }
 .day:hover:not(:disabled) { border-color: var(--brand-line); transform: translateY(-2px); }
-.day:disabled { background: repeating-linear-gradient(135deg, #fff 0 8px, #faf6f4 8px 16px); opacity: .7; }
-.day:disabled .day-num { color: var(--muted); }
-.day:disabled .day-count { background: transparent; color: var(--muted); font-weight: 700; }
+.day:disabled, .day.is-empty { background: repeating-linear-gradient(135deg, #fff 0 8px, #faf6f4 8px 16px); opacity: .7; }
+.day:disabled .day-num, .day.is-empty .day-num { color: var(--muted); }
+.day:disabled .day-count, .day.is-empty .day-count { background: transparent; color: var(--muted); font-weight: 700; }
+.day.is-empty:hover { opacity: 1; }
 .day[aria-selected="true"] { border-color: var(--brand); background: linear-gradient(160deg, color-mix(in srgb, var(--brand) 86%, #fff), var(--brand-deep)); color: #fff; box-shadow: 0 14px 26px -14px var(--brand); transform: translateY(-2px); }
 .day[aria-selected="true"] .day-name { color: rgba(255, 255, 255, .75); }
 .day[aria-selected="true"] .day-count { background: rgba(255, 255, 255, .2); color: #fff; }
+.day.is-empty[aria-selected="true"] { opacity: 1; border-color: var(--brand); background: repeating-linear-gradient(135deg, #fff 0 8px, #faf6f4 8px 16px); color: var(--ink); box-shadow: 0 0 0 3px var(--brand-tint); }
+.day.is-empty[aria-selected="true"] .day-name, .day.is-empty[aria-selected="true"] .day-count { background: transparent; color: var(--brand); }
 
 .slot-status { min-height: 24px; margin: 18px 0 8px; color: var(--muted); font-size: .86rem; font-weight: 700; }
 .slot-groups { display: grid; gap: 22px; }
@@ -541,7 +544,6 @@ a { color: inherit; }
 .field input::placeholder, .field textarea::placeholder { color: #b5a9ae; }
 .field input:focus, .field textarea:focus { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 4px var(--brand-tint); }
 .field input:user-invalid { border-color: var(--danger); }
-.signature { font: italic 500 1.5rem/1 var(--serif) !important; }
 
 .consent { border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line)); }
 .terms {
@@ -874,3 +876,18 @@ a { color: inherit; }
 .deal-text small { color: var(--muted); font-size: .76rem; font-weight: 600; }
 .deal-save { flex: none; padding: 5px 9px; border-radius: 999px; background: var(--gold); color: #fff; font-size: .72rem; font-weight: 800; letter-spacing: .02em; }
 .price-per { display: block; margin-top: 2px; color: var(--muted); font: 600 .68rem var(--sans); letter-spacing: .04em; text-transform: uppercase; }
+
+/* What a practitioner does, shown when their card is hovered or focused. */
+.staff-tip { position: fixed; z-index: 60; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding: 12px 14px; border-radius: 12px; background: var(--ink, #2b2230); color: #fff; box-shadow: 0 12px 32px rgba(0, 0, 0, .18); font-size: .8rem; pointer-events: none; animation: staff-tip-in .16s ease-out; }
+.staff-tip[hidden] { display: none; }
+.staff-tip strong { display: block; margin-bottom: 6px; font-size: .82rem; }
+.staff-tip ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.staff-tip li { display: flex; justify-content: space-between; gap: 16px; }
+.staff-tip li b { font-weight: 600; opacity: .7; white-space: nowrap; }
+@keyframes staff-tip-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .staff-tip { animation: none; } }
+
+/* Why some times are missing: the booking notice, with the clinic's phone for anything sooner. */
+.slot-note { grid-column: 1 / -1; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--brand-soft); color: var(--ink-2); font-size: .84rem; font-weight: 600; line-height: 1.5; }
+.slot-note a { color: var(--brand); font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+.slot-empty .slot-note { margin: 10px 0 0; background: #fff; text-align: left; }

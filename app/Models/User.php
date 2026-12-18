@@ -35,7 +35,7 @@ class User extends Authenticatable
         $context = app(\App\Services\BranchContext::class);
         if (! $context->branchId) { return null; }
         $id = \Illuminate\Support\Facades\DB::table('branch_user')->where('branch_id',$context->branchId)->where('user_id',$this->id)->where('active',true)->value('role_id');
-        return $id ? Role::where('branch_id',$context->branchId)->find($id) : null;
+        return $id ? Role::where('branch_id',$context->branchId)->where('active',true)->find($id) : null;
     }
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;

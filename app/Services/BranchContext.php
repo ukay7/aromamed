@@ -21,7 +21,7 @@ class BranchContext
             abort_unless($branch,404); $this->setBranch($branch); return;
         }
         $user = $request->user();
-        if (! $user) { return; }
+        if (! $user instanceof User) { return; }
         abort_unless($user->active && $user->organization_id,403,'Your account has no active organization access.');
         $this->organizationId = (int) $user->organization_id;
         $accessible = $this->accessible($user);
@@ -37,7 +37,7 @@ class BranchContext
     public function accessible(User $user): \Illuminate\Support\Collection
     {
         $query = DB::table('branches')->where('organization_id',$user->organization_id)->where('active',true);
-        if (! $user->is_org_owner) { $query->whereIn('id',DB::table('branch_user')->where('user_id',$user->id)->where('active',true)->select('branch_id')); }
+        if (! $user->is_org_owner) { $query->whereIn('id',DB::table('branch_user')->join('roles','roles.id','=','branch_user.role_id')->where('branch_user.user_id',$user->id)->where('branch_user.active',true)->where('roles.active',true)->select('branch_user.branch_id')); }
         return $query->orderBy('id')->get();
     }
 

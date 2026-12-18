@@ -3,11 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ModuleRequest;
+use App\Models\User;
+use App\Services\BookingAvailability;
+use App\Services\BranchUserService;
+use App\Services\CatalogDeletion;
 use App\Services\ClinicAccess;
 use App\Services\ModuleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Services\BranchDB as DB;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Storage;
 
 class ModuleController extends Controller
@@ -24,6 +29,27 @@ class ModuleController extends Controller
             'assignments' => DB::table('service_staff')->get(),
             'packages' => DB::table('client_packages')->join('packages', 'packages.id', '=', 'client_packages.package_id')->whereColumn('sessions_used', '<', 'sessions_total')->select('client_packages.*', 'packages.name', 'packages.service_id')->get(),
         ]);
+    }
+
+    /**
+     * Free start times for the staff booking form, a week from the given day. The visit's own length is used,
+     * the visit being moved is left out, and the client's other visits and the chosen room or device count as busy.
+     */
+    public function bookingSlots(Request $request, BookingAvailability $availability): JsonResponse
+    {
+        $this->access->authorize($request->user(), 'appointments');
+        $data = $request->validate([
+            'service_id' => 'required|integer', 'staff_id' => 'required|integer', 'from' => 'required|date_format:Y-m-d',
+            'duration' => 'nullable|integer|min:5|max:480', 'buffer' => 'nullable|integer|min:0|max:120', 'ignore' => 'nullable|integer',
+            'client_id' => 'nullable|integer', 'room_id' => 'nullable|integer', 'device_id' => 'nullable|integer',
+        ]);
+        $options = array_filter([
+            'minutes' => isset($data['duration']) ? (int) $data['duration'] + (int) ($data['buffer'] ?? 0) : null,
+            'ignore' => isset($data['ignore']) ? (int) $data['ignore'] : null, 'client' => isset($data['client_id']) ? (int) $data['client_id'] : null,
+            'resources' => array_map('intval', array_filter([$data['room_id'] ?? null, $data['device_id'] ?? null])),
+        ]) + ['notice' => false];
+
+        return response()->json(['days' => $availability->week((int) $data['service_id'], (int) $data['staff_id'], CarbonImmutable::parse($data['from'])->startOfDay(), false, $options)]);
     }
 
     public function index(Request $request, string $module): JsonResponse
@@ -48,18 +74,28 @@ class ModuleController extends Controller
         }
         $page = $query->orderByDesc('id')->paginate(min(500, max(1, $request->integer('per_page', 20))));
         $labels = [];
+        $organization = null;
+        $manageable = $module === 'users' ? $this->manageableRoles($request->user()) : [];
         foreach ($definition['fields'] as $key => $field) {
             if ($field['type'] === 'reference') { $labels[$key] = $this->modules->labels($field['source']); }
         }
-        $rows = $page->getCollection()->map(function ($row) use ($module, $labels): array {
+        $rows = $page->getCollection()->map(function ($row) use ($request, $module, $labels, $manageable, &$organization): array {
             $row = (array) $row; unset($row['password'], $row['remember_token'], $row['path']);
             if ($module === 'users') {
                 $membership=\Illuminate\Support\Facades\DB::table('branch_user')->where('branch_id',app(\App\Services\BranchContext::class)->requireBranch())->where('user_id',$row['id'])->first();
-                $row['role_id']=$membership->role_id; $row['active']=$membership->active;
+                $row['role_id']=$membership->role_id; $row['active']=$membership->active; $row['bookable']=(bool)$membership->bookable;
+                $row['can_change']=! $row['is_org_owner'] && (int)$row['id'] !== $request->user()->id && in_array($membership->role_id,$manageable,true);
+                $profile=DB::table('staff')->where('user_id',$row['id'])->first(['id','status']);
+                $row['has_profile']=$profile && DB::table('service_staff')->where('staff_id',$profile->id)->exists();
+                $row['takes_bookings']=$row['has_profile'] && $profile->status === 'active';
+                $row['upcoming_bookings']=$profile?DB::table('appointments')->where('staff_id',$profile->id)->where('starts_at','>',now())->whereIn('status',['confirmed','checked_in'])->count():0;
+                $row['organization_id_label']=$organization ??= \Illuminate\Support\Facades\DB::table('organizations')->where('id',$row['organization_id'])->value('name');
             }
             foreach ($labels as $key => $mapping) { $row[$key.'_label'] = $mapping[$row[$key] ?? ''] ?? '—'; }
             if ($module === 'staff') { $row['working_days'] = json_decode($row['working_days'], true); }
-            if ($module === 'services') { $row['staff_ids'] = DB::table('service_staff')->where('service_id', $row['id'])->pluck('staff_id'); }
+            if ($module === 'services') {
+                $row['done_by'] = DB::table('service_staff')->join('staff', 'staff.id', '=', 'service_staff.staff_id')->where('service_staff.service_id', $row['id'])->where('staff.status', 'active')->orderBy('staff.name')->pluck('staff.name');
+            }
             if ($module === 'invoices') {
                 $row['client_id_label'] = DB::table('clients')->where('id', $row['client_id'])->value('name');
                 $row['paid_cents'] = (int) DB::table('payments')->where('invoice_id', $row['id'])->sum('amount_cents');
@@ -67,7 +103,8 @@ class ModuleController extends Controller
             }
             return $row;
         });
-        return response()->json(['rows' => $rows, 'total' => $page->total(), 'page' => $page->currentPage(), 'last_page' => $page->lastPage()]);
+        $unlinked = $module === 'users' ? ['unlinked' => DB::table('staff')->whereNull('user_id')->where('status', 'active')->orderBy('name')->pluck('name')] : [];
+        return response()->json($unlinked + ['rows' => $rows, 'total' => $page->total(), 'page' => $page->currentPage(), 'last_page' => $page->lastPage()]);
     }
 
     public function save(ModuleRequest $request, string $module, ?int $id = null): JsonResponse
@@ -78,6 +115,34 @@ class ModuleController extends Controller
         return response()->json(['id' => $id, 'message' => 'Saved successfully.']);
     }
 
+    public function deletion(Request $request, CatalogDeletion $catalog, string $module, int $id): JsonResponse
+    {
+        $this->authorizeDeletion($request, $module);
+
+        return response()->json($catalog->check($module, $id));
+    }
+
+    public function delete(Request $request, CatalogDeletion $catalog, string $module, int $id): JsonResponse
+    {
+        $this->authorizeDeletion($request, $module);
+        $name = $catalog->delete($module, $id);
+        $this->access->audit($request->user(), 'deleted', $module, $id);
+
+        return response()->json(['message' => "{$name} deleted."]);
+    }
+
+    private function authorizeDeletion(Request $request, string $module): void
+    {
+        $definition = $this->access->authorize($request->user(), $module, 'edit');
+        abort_unless($definition['deletable'] ?? false, 405);
+    }
+
+    /** @return list<int> */
+    private function manageableRoles(User $actor): array
+    {
+        return DB::table('roles')->get()->filter(fn (object $role): bool => app(BranchUserService::class)->canManage($actor, $role))->pluck('id')->all();
+    }
+
     public function lookup(Request $request, string $module, string $field): JsonResponse
     {
         $definition = $this->access->authorize($request->user(), $module);
@@ -85,8 +150,15 @@ class ModuleController extends Controller
         abort_unless($source, 404);
         if ($module === 'services' && $field === 'booking_consent_template_id') {
             $labels = DB::table('form_templates')->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all();
+        } elseif ($module === 'users' && $field === 'role_id') {
+            $allowed = [...$this->manageableRoles($request->user()), ...array_map('intval', explode(',', $request->string('ids')->value()))];
+            $labels = DB::table('roles')->whereIn('id', $allowed)->orderBy('name')->get()->mapWithKeys(fn (object $role): array => [$role->id => $role->name.($role->active ? '' : ' (inactive)')])->all();
         } else {
             $labels = $this->modules->labels($source);
+        }
+        if ($source === 'appointments' && $module !== 'appointments' && $request->integer('client') > 0) {
+            $visits = DB::table('appointments')->where('client_id', $request->integer('client'))->pluck('id')->map(fn ($id): string => (string) $id)->all();
+            $labels = array_filter($labels, fn ($label, $id): bool => in_array((string) $id, $visits, true), ARRAY_FILTER_USE_BOTH);
         }
         $term = mb_strtolower($request->string('search')->value());
         $options = collect($labels)->filter(fn ($label, $id) => ! $term || str_contains(mb_strtolower($label), $term) || in_array((string) $id, explode(',', $request->string('ids')->value()), true))->take(500)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values();

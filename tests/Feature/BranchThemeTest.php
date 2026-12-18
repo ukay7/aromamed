@@ -27,14 +27,14 @@ class BranchThemeTest extends TestCase
         $this->get('/book/aroma-north-york')->assertOk()->assertSee('--sage:#963d67',false);
         $branch=app(BranchProvisioner::class)->create(1,['name'=>'Theme branch','slug'=>'theme-branch','location'=>'Test','currency'=>'CAD','timezone'=>'America/Toronto']);
         $this->postJson('/api/branch-selection',['branch_id'=>$branch])->assertOk();
-        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','sage');
+        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','blossom');
         $data=$this->getJson('/api/settings')->assertOk()->json();
         $this->putJson('/api/settings',$data+['theme_key'=>'ocean'])->assertOk();
         $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','ocean');
         $this->postJson('/api/branch-selection',['branch_id'=>1])->assertOk();
         $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','rose');
         $this->postJson('/api/branch-selection',['branch_id'=>'all'])->assertOk();
-        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','sage');
+        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('theme.key','blossom');
         $this->putJson('/api/settings',$data+['theme_key'=>'amber'])->assertStatus(409);
     }
 

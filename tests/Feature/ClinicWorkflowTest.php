@@ -29,6 +29,49 @@ class ClinicWorkflowTest extends TestCase
         return array_replace(['client_id'=>1,'service_id'=>2,'staff_id'=>1,'room_id'=>1,'device_id'=>null,'client_package_id'=>null,'starts_at'=>'2026-10-31T15:00','duration'=>30,'buffer'=>10,'status'=>'confirmed','notes'=>'Test visit'], $extra);
     }
 
+    public function test_the_booking_form_offers_only_free_times_for_the_visit_length(): void
+    {
+        $this->actingAs($this->owner());
+        $slots = fn (array $query = []): array => $this->getJson('/api/appointments/slots?'.http_build_query($query + ['service_id' => 2, 'staff_id' => 1, 'from' => '2026-11-01']))->assertOk()->json('days');
+        $week = $slots();
+        $this->assertCount(7, $week);
+        $this->assertSame(['2026-11-01', 'closed'], [$week[0]['date'], $week[0]['reason']], 'Sunday is a day off.');
+        $monday = $week[1]['slots'];
+        $this->assertNotEmpty($monday);
+        $this->assertNotContains('12:30', $monday, 'A 30 minute visit with 10 minutes of clean-up would run into the 1 PM break.');
+        $this->assertContains('14:00', $monday);
+        $this->assertLessThan(count($monday), count($slots(['duration' => 180, 'buffer' => 10])[1]['slots']), 'A longer visit has fewer starting times.');
+        $this->assertSame('2026-10-30', $slots(['from' => '2026-10-30'])[0]['date']);
+        $this->assertNotContains('09:00', $slots(['from' => '2026-10-30'])[0]['slots'], 'Times already past are not offered.');
+
+        $first = $monday[0];
+        $id = $this->postJson('/api/modules/appointments', $this->booking(['starts_at' => "2026-11-02T{$first}"]))->assertOk()->json('id');
+        $this->assertNotContains($first, $slots()[1]['slots'], 'A booked time is no longer free.');
+        $this->assertContains($first, $slots(['ignore' => $id])[1]['slots'], 'Moving a visit offers its own time again.');
+        $this->assertNotContains($first, $slots(['staff_id' => 2, 'client_id' => 1])[1]['slots'], 'The client cannot be in two places at once.');
+        $this->assertContains($first, $slots(['staff_id' => 2])[1]['slots']);
+        $this->getJson('/api/appointments/slots?service_id=2&staff_id=3&from=2026-11-02')->assertUnprocessable()->assertJsonValidationErrors('staff_id');
+    }
+
+    public function test_dashboard_lists_the_team_on_shift_and_setup_progress(): void
+    {
+        DB::table('staff')->where('id', 3)->update(['working_days' => json_encode(['1'])]);
+        $this->actingAs($this->owner());
+        $data = $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('now', now('America/Toronto')->format('H:i'))->json();
+        $this->assertSame(['Emma Wilson', 'Isabella Rose'], array_column($data['team'], 'name'));
+        $this->assertArrayNotHasKey('working_days', $data['team'][0]);
+        $this->assertSame(['services' => 8, 'team' => 3, 'bookings' => DB::table('appointments')->count()], $data['setup']);
+
+        $practitioner = User::factory()->create(['email' => 'practitioner@example.test']);
+        $role = DB::table('roles')->where('branch_id', 1)->where('name', 'Practitioner')->value('id');
+        DB::table('users')->where('id', $practitioner->id)->update(['organization_id' => 1, 'role_id' => $role, 'active' => true]);
+        DB::table('branch_user')->insert(['user_id' => $practitioner->id, 'branch_id' => 1, 'role_id' => $role, 'active' => true]);
+        $this->actingAs($practitioner->fresh());
+        $limited = $this->getJson('/api/dashboard')->assertOk()->json();
+        $this->assertArrayNotHasKey('setup', $limited);
+        $this->assertArrayNotHasKey('collected_cents', $limited['stats']);
+    }
+
     public function test_all_modules_and_dashboard_load_for_owner(): void
     {
         $this->actingAs($this->owner());
@@ -90,7 +133,7 @@ class ClinicWorkflowTest extends TestCase
         $id=$this->postJson('/api/modules/appointments',$payload)->assertOk()->json('id');
         $this->assertDatabaseHas('client_packages',['id'=>1,'sessions_used'=>0]);
         $this->putJson('/api/modules/appointments/'.$id,array_replace($payload,['status'=>'completed']))->assertUnprocessable();
-        $this->postJson('/api/modules/consents',['client_id'=>1,'appointment_id'=>$id,'form_template_id'=>1,'responses'=>'Test acknowledgement','signed_name'=>'Test Client','acknowledged'=>true])->assertOk();
+        $this->postJson('/api/modules/consents',['client_id'=>1,'appointment_id'=>$id,'form_template_id'=>1,'responses'=>'Test acknowledgement','signed_name'=>'Test Client','signature'=>self::SIGNATURE,'acknowledged'=>true])->assertOk();
         $this->postJson('/api/modules/treatment_records',['appointment_id'=>$id,'assessment'=>'Test assessment','treatment'=>'Test treatment','status'=>'finalized'])->assertOk();
         $this->putJson('/api/modules/appointments/'.$id,array_replace($payload,['status'=>'completed']))->assertOk();
         $this->assertDatabaseHas('client_packages',['id'=>1,'sessions_used'=>1]);
@@ -131,7 +174,7 @@ class ClinicWorkflowTest extends TestCase
         $this->postJson('/api/modules/clients',['name'=>'Duplicate','email'=>'new@example.test','status'=>'active'])->assertUnprocessable();
         $record=DB::table('treatment_records')->where('status','finalized')->first();
         $this->putJson('/api/modules/treatment_records/'.$record->id,['appointment_id'=>$record->appointment_id,'assessment'=>'Changed','treatment'=>'Changed','status'=>'draft'])->assertUnprocessable();
-        $this->postJson('/api/modules/consents',['client_id'=>2,'appointment_id'=>1,'form_template_id'=>1,'responses'=>'Test','signed_name'=>'Test','acknowledged'=>true])->assertUnprocessable();
+        $this->postJson('/api/modules/consents',['client_id'=>2,'appointment_id'=>1,'form_template_id'=>1,'responses'=>'Test','signed_name'=>'Test','signature'=>self::SIGNATURE,'acknowledged'=>true])->assertJsonValidationErrors('appointment_id');
         $snapshot=DB::table('consents')->value('template_snapshot');
         $this->putJson('/api/modules/form_templates/1',['name'=>'Updated','content'=>'A new template version','status'=>'active'])->assertOk();
         $this->assertEquals($snapshot,DB::table('consents')->value('template_snapshot'));
@@ -193,7 +236,7 @@ class ClinicWorkflowTest extends TestCase
         $upload=\Illuminate\Http\UploadedFile::fake()->image('before.jpg');
         $id=$this->actingAs($this->owner())->post('/api/modules/photos',['client_id'=>1,'caption'=>'Test progress','stage'=>'before','taken_on'=>'2026-10-30','file'=>$upload],['Accept'=>'application/json'])->assertOk()->json('id');
         $this->get('/api/photos/'.$id.'/file')->assertOk();
-        $role=DB::table('roles')->where('name','Inventory')->value('id');$user=User::factory()->create();$user->role_id=$role;$user->organization_id=1;$user->save();
+        $role=DB::table('roles')->where('name','Accountant')->value('id');$user=User::factory()->create();$user->role_id=$role;$user->organization_id=1;$user->save();
         DB::table('branch_user')->insert(['branch_id'=>1,'user_id'=>$user->id,'role_id'=>$role,'active'=>true]);
         $this->actingAs($user)->getJson('/api/photos/'.$id.'/file')->assertForbidden();
     }

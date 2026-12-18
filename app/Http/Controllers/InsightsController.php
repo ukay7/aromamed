@@ -13,24 +13,40 @@ class InsightsController extends Controller
     {
         $user = $request->user(); abort_unless($user->allowed('dashboard.view'), 403);
         if (app(\App\Services\BranchContext::class)->aggregate) { return response()->json(app(\App\Services\OrganizationInsights::class)->dashboard()); }
-        $today = today(); $data = ['date' => $today->toDateString(), 'stats' => [], 'appointments' => [], 'week' => [], 'tasks' => [], 'services' => [], 'low_stock' => []];
+        $today = today(); $data = ['date' => $today->toDateString(), 'now' => now()->format('H:i'), 'stats' => [], 'appointments' => [], 'team' => [], 'week' => [], 'tasks' => [], 'low_stock' => []];
         if ($user->allowed('appointments.view')) {
             $query = DB::table('appointments')->whereDate('appointments.starts_at', $today);
             $data['stats']['appointments'] = (clone $query)->whereNotIn('status', ['cancelled', 'no_show'])->count();
             $data['stats']['completed'] = (clone $query)->where('status', 'completed')->count();
             $data['appointments'] = (clone $query)->join('clients', 'clients.id', '=', 'appointments.client_id')->join('services', 'services.id', '=', 'appointments.service_id')->join('staff', 'staff.id', '=', 'appointments.staff_id')->select('appointments.*', 'clients.name as client', 'services.name as service', 'staff.name as practitioner', 'staff.color')->orderBy('appointments.starts_at')->get();
+            $data['team'] = DB::table('staff')->where('status', 'active')->orderBy('name')->get(['id', 'name', 'specialty', 'color', 'starts_at', 'ends_at', 'break_start', 'break_end', 'working_days'])
+                ->filter(fn (object $member): bool => in_array((string) $today->dayOfWeek, array_map('strval', (array) json_decode($member->working_days ?? '[]', true)), true))
+                ->map(fn (object $member): array => collect((array) $member)->except('working_days')->all())->values();
             for ($i = 6; $i >= 0; $i--) {
                 $date = today()->subDays($i); $data['week'][] = ['day' => $date->format('D'), 'date' => $date->toDateString(), 'count' => DB::table('appointments')->whereDate('starts_at', $date)->whereNotIn('status', ['cancelled', 'no_show'])->count()];
             }
         }
         if ($user->allowed('clients.view')) { $data['stats']['clients'] = DB::table('clients')->where('status', 'active')->count(); }
         if ($user->allowed('invoices.view')) {
-            $data['stats']['collected_cents'] = (int) DB::table('payments')->whereDate('created_at', $today)->sum('amount_cents');
+            $data['stats']['collected_cents'] = (int) DB::table('payments')->whereDate('created_at', $today)->whereNotIn('payment_method_id', $this->giftCardMethods())->sum('amount_cents');
             $data['stats']['outstanding_cents'] = (int) DB::table('invoices')->sum('total_cents') - (int) DB::table('payments')->sum('amount_cents');
         }
         if ($user->allowed('tasks.view')) { $data['tasks'] = DB::table('tasks')->where('status', '!=', 'completed')->orderBy('due_on')->limit(5)->get(); }
+        if ($user->allowed('follow_ups.view')) {
+            $data['follow_ups'] = app(\App\Services\FollowUps::class)->due(3)->take(12)->values();
+        }
+        if ($user->allowed('orders.view')) {
+            $data['new_orders'] = DB::table('orders')->where('status', 'placed')->count();
+            $data['unscheduled'] = DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.status', '!=', 'cancelled')->where('order_items.status', 'to_schedule')->count();
+        }
         if ($user->allowed('products.view')) { $data['low_stock'] = DB::table('products')->whereColumn('stock', '<=', 'reorder_level')->where('status', 'active')->limit(5)->get(['id', 'name', 'stock', 'reorder_level']); }
-        if ($user->allowed('services.view')) { $data['services'] = DB::table('services')->join('service_categories', 'service_categories.id', '=', 'services.category_id')->where('services.status', 'active')->select('services.*', 'service_categories.name as category', 'service_categories.color')->limit(4)->get(); }
+        if ($user->allowed('services.create') && $user->allowed('users.create')) {
+            $data['setup'] = [
+                'services' => DB::table('services')->where('status', 'active')->count(),
+                'team' => DB::table('staff')->where('status', 'active')->count(),
+                'bookings' => DB::table('appointments')->count(),
+            ];
+        }
         return response()->json($data);
     }
 
@@ -43,7 +59,8 @@ class InsightsController extends Controller
         $data = ['from' => $from->toDateString(), 'to' => $to->toDateString()];
         if ($user->allowed('invoices.view')) {
             $data['invoiced_cents'] = (int) DB::table('invoices')->whereBetween('created_at', [$from, $to])->sum('total_cents');
-            $data['collected_cents'] = (int) DB::table('payments')->whereBetween('created_at', [$from, $to])->sum('amount_cents');
+            $data['collected_cents'] = (int) DB::table('payments')->whereBetween('created_at', [$from, $to])->whereNotIn('payment_method_id', $this->giftCardMethods())->sum('amount_cents');
+            $data['gift_card_cents'] = (int) DB::table('payments')->whereBetween('created_at', [$from, $to])->whereIn('payment_method_id', $this->giftCardMethods())->sum('amount_cents');
             $data['outstanding_cents'] = (int) DB::table('invoices')->sum('total_cents') - (int) DB::table('payments')->sum('amount_cents');
             $data['payment_methods'] = DB::table('payments')->join('payment_methods', 'payment_methods.id', '=', 'payments.payment_method_id')->whereBetween('payments.created_at', [$from, $to])->groupBy('payment_methods.id', 'payment_methods.name')->selectRaw('payment_methods.name, SUM(amount_cents) as amount_cents')->get();
         }
@@ -66,5 +83,14 @@ class InsightsController extends Controller
             }, 'aroma-report.csv', ['Content-Type' => 'text/csv']);
         }
         return response()->json($data);
+    }
+
+    /**
+     * Gift card payments are not new money: the card was paid for when it was sold, or given free. They are
+     * left out of what was collected so that money is not counted twice.
+     */
+    private function giftCardMethods(): \App\Services\BranchQuery
+    {
+        return DB::table('payment_methods')->where('name', 'Gift card')->select('id');
     }
 }

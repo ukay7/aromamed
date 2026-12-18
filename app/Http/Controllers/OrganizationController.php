@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\{BranchContext, BranchProvisioner, PriceListLoader};
+use App\Services\{BookingProfileService, BranchContext, BranchProvisioner, PriceListLoader};
 use Illuminate\Http\{JsonResponse, Request};
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -46,6 +46,12 @@ class OrganizationController extends Controller
         return response()->json(['id'=>$id,'message'=>'Branch saved. Its records and permissions are independent.']);
     }
 
+    public function previewPriceList(Request $request, PriceListLoader $loader, int $id): JsonResponse
+    {
+        $org=$this->owner($request); abort_unless(DB::table('branches')->where('organization_id',$org)->where('id',$id)->exists(),404);
+        return response()->json($loader->preview($id));
+    }
+
     public function loadPriceList(Request $request, PriceListLoader $loader, int $id): JsonResponse
     {
         $org=$this->owner($request); abort_unless(DB::table('branches')->where('organization_id',$org)->where('id',$id)->exists(),404);
@@ -74,15 +80,16 @@ class OrganizationController extends Controller
     public function roles(Request $request, int $id): JsonResponse
     {
         $org=$this->owner($request); abort_unless(DB::table('branches')->where('organization_id',$org)->where('id',$id)->exists(),404);
-        return response()->json(DB::table('roles')->where('branch_id',$id)->get(['id','name']));
+        return response()->json(DB::table('roles')->where('branch_id',$id)->where('active',true)->get(['id','name']));
     }
 
     public function membership(Request $request): JsonResponse
     {
         $org=$this->owner($request);
-        $data=$request->validate(['branch_id'=>['required','integer',Rule::exists('branches','id')->where('organization_id',$org)],'user_id'=>['required','integer',Rule::exists('users','id')->where('organization_id',$org)],'role_id'=>['required','integer',Rule::exists('roles','id')->where('branch_id',$request->integer('branch_id'))],'active'=>'required|boolean']);
+        $data=$request->validate(['branch_id'=>['required','integer',Rule::exists('branches','id')->where('organization_id',$org)],'user_id'=>['required','integer',Rule::exists('users','id')->where('organization_id',$org)],'role_id'=>['required','integer',Rule::exists('roles','id')->where('branch_id',$request->integer('branch_id'))->where('active',true)],'active'=>'required|boolean']);
         abort_if(DB::table('users')->where('id',$data['user_id'])->value('is_org_owner'),422,'Organization owners already have access to every branch.');
         DB::table('branch_user')->updateOrInsert(['branch_id'=>$data['branch_id'],'user_id'=>$data['user_id']],['role_id'=>$data['role_id'],'active'=>$data['active'],'created_at'=>now(),'updated_at'=>now()]);
+        app(BookingProfileService::class)->syncAccount((int)$data['branch_id'],(int)$data['user_id']);
         return response()->json(['message'=>'Branch membership saved.']);
     }
 }

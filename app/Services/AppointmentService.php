@@ -36,10 +36,11 @@ class AppointmentService
                     throw ValidationException::withMessages(['waitlist_id' => 'Choose a waiting entry matching this client and service.']);
                 }
             }
-            if ($staff->status !== 'active' || $client->status !== 'active' || $service->status !== 'active') {
+            $unchanged = $existing && $existing->staff_id === $staff->id && $existing->service_id === $service->id && (int) $existing->duration === (int) $data['duration'] && (int) $existing->buffer === (int) $data['buffer'] && CarbonImmutable::parse($existing->starts_at)->equalTo(CarbonImmutable::parse($data['starts_at']));
+            if (($staff->status !== 'active' && ! $unchanged) || $client->status !== 'active' || $service->status !== 'active') {
                 throw ValidationException::withMessages(['service_id' => 'Choose an active client, practitioner and service.']);
             }
-            if (! DB::table('service_staff')->where('staff_id', $staff->id)->where('service_id', $service->id)->exists()) {
+            if (! $unchanged && ! DB::table('service_staff')->where('staff_id', $staff->id)->where('service_id', $service->id)->exists()) {
                 throw ValidationException::withMessages(['staff_id' => 'This practitioner is not assigned to the selected service.']);
             }
             $start = CarbonImmutable::parse($data['starts_at']);
@@ -48,10 +49,10 @@ class AppointmentService
             $closing = $start->setTimeFromTimeString($staff->ends_at);
             $opening = $start->setTimeFromTimeString($staff->starts_at);
             $activeBooking = ! in_array($data['status'], ['cancelled', 'no_show'], true);
-            if ($activeBooking && (! in_array((string) $start->dayOfWeek, array_map('strval', json_decode($staff->working_days, true)), true) || $start < $opening || $occupied > $closing)) {
+            if ($activeBooking && ! $unchanged && (! in_array((string) $start->dayOfWeek, array_map('strval', json_decode($staff->working_days, true)), true) || $start < $opening || $occupied > $closing)) {
                 throw ValidationException::withMessages(['starts_at' => 'The appointment and buffer must fit the practitioner’s working days and hours.']);
             }
-            if ($activeBooking && $staff->break_start && $staff->break_end && $start < $start->setTimeFromTimeString($staff->break_end) && $occupied > $start->setTimeFromTimeString($staff->break_start)) {
+            if ($activeBooking && ! $unchanged && $staff->break_start && $staff->break_end && $start < $start->setTimeFromTimeString($staff->break_end) && $occupied > $start->setTimeFromTimeString($staff->break_start)) {
                 throw ValidationException::withMessages(['starts_at' => 'This slot overlaps the practitioner’s break.']);
             }
             $resourceIds = array_filter([$data['room_id'] ?? null, $data['device_id'] ?? null]);
@@ -78,6 +79,10 @@ class AppointmentService
                 if ($package->client_id !== (int) $data['client_id'] || $plan->service_id !== (int) $data['service_id'] || $start->toDateString() < $package->starts_on || $start->toDateString() > $package->expires_on || $package->sessions_used >= $package->sessions_total) {
                     throw ValidationException::withMessages(['client_package_id' => 'This package does not cover this client, service, date, or has no sessions remaining.']);
                 }
+                $booked = DB::table('appointments')->where('client_package_id', $package->id)->whereIn('status', ['confirmed', 'checked_in'])->when($id, fn ($query) => $query->where('id', '!=', $id))->count();
+                if (in_array($data['status'], ['confirmed', 'checked_in'], true) && $package->sessions_used + $booked >= $package->sessions_total) {
+                    throw ValidationException::withMessages(['client_package_id' => 'Every session of this package is already used or booked.']);
+                }
             }
             if ($data['status'] === 'completed' && $service->requires_consent && (! $id || ! DB::table('consents')->where('appointment_id', $id)->where('client_id', $data['client_id'])->exists())) {
                 throw ValidationException::withMessages(['status' => 'Record client consent for this appointment before completing it.']);
@@ -85,12 +90,16 @@ class AppointmentService
             if ($data['status'] === 'completed' && (! $id || ! DB::table('treatment_records')->where('appointment_id', $id)->where('status', 'finalized')->exists())) {
                 throw ValidationException::withMessages(['status' => 'Finalize the treatment record before completing the appointment.']);
             }
+            if ($existing) { unset($data['follow_up_id']); }
             $data['starts_at'] = $start; $data['ends_at'] = $end; $data['occupied_until'] = $occupied;
             $data['price_cents'] = $package ? 0 : ($existing && ! $existing->client_package_id && $existing->service_id === (int) $data['service_id'] ? $existing->price_cents : $service->price_cents);
             $data['updated_at'] = now();
             if ($id) { DB::table('appointments')->where('id', $id)->update($data); }
             else { $id = DB::table('appointments')->insertGetId($data + ['created_at' => now()]); }
             if (! empty($data['waitlist_id'])) { DB::table('waitlist')->where('id', $data['waitlist_id'])->update(['status' => 'booked', 'updated_at' => now()]); }
+            if (! empty($data['follow_up_id']) && ! $existing) { app(FollowUps::class)->booked((int) $data['follow_up_id'], $id, (int) $data['client_id']); }
+            DB::table('order_items')->where('appointment_id', $id)->whereIn('status', ['scheduled', 'done', 'cancelled'])
+                ->update(['status' => match ($data['status']) { 'completed' => 'done', 'cancelled', 'no_show' => 'cancelled', default => 'scheduled' }, 'updated_at' => now()]);
             if ($package && $data['status'] === 'completed') {
                 DB::table('package_redemptions')->insert(['appointment_id' => $id, 'client_package_id' => $package->id, 'created_at' => now(), 'updated_at' => now()]);
                 DB::table('client_packages')->where('id', $package->id)->increment('sessions_used');

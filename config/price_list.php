@@ -56,8 +56,8 @@ return [
 
     // Created only when "test team & users" is requested. Emails get the branch slug added.
     'team' => [
-        ['name' => 'Dr. Sarah Malik', 'login' => 'sarah', 'role' => 'Practitioner', 'specialty' => 'Laser & skin specialist', 'color' => '#6b2f50', 'categories' => ['Laser Hair Removal', 'Skin Treatments']],
-        ['name' => 'Nadia Rahman', 'login' => 'nadia', 'role' => 'Practitioner', 'specialty' => 'Skin & body therapist', 'color' => '#b38a5c', 'categories' => ['Skin Treatments', 'Body Treatments']],
-        ['name' => 'Front Desk', 'login' => 'frontdesk', 'role' => 'Receptionist', 'specialty' => null],
+        ['name' => 'Dr. Usama', 'login' => 'usama', 'role' => 'Doctor', 'color' => '#6b2f50', 'categories' => ['Laser Hair Removal', 'Skin Treatments']],
+        ['name' => 'Nimer', 'login' => 'nimer', 'role' => 'Practitioner', 'color' => '#b38a5c', 'categories' => ['Skin Treatments', 'Body Treatments']],
+        ['name' => 'Anas', 'login' => 'anas', 'role' => 'Receptionist'],
     ],
 ];
