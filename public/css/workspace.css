@@ -749,3 +749,49 @@ a.metric:hover { background: var(--theme-soft); color: var(--ink); }
 /* Follow-up call log: one line per call, newest last. */
 .fu-log { margin: 0 0 14px; padding: 0; list-style: none; border-left: 2px solid var(--line); }
 .fu-log li { padding: 4px 0 4px 12px; font-size: .86rem; color: var(--ink); }
+
+/* Clients: every column of a contacts sheet, in a table that scrolls sideways with the name kept in view. */
+.table-responsive.is-sheet { overflow: auto; max-height: max(340px, calc(100vh - 240px)); }
+.is-sheet .table thead th { position: sticky; top: 0; z-index: 3; background: #fbfcfa; }
+.is-sheet .table thead th:first-child, .is-sheet.has-actions .table thead th:last-child { z-index: 4; }
+.is-sheet .table td { padding-top: 9px; padding-bottom: 9px; }
+.is-sheet .table { width: max-content; min-width: 100%; }
+.is-sheet .table th, .is-sheet .table td { white-space: nowrap; }
+.is-sheet .cell { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.is-sheet .table th:first-child, .is-sheet .table td:first-child { position: sticky; left: 0; z-index: 2; background: #fff; box-shadow: 1px 0 0 var(--line); }
+.is-sheet .table th:first-child { background: #fbfcfa; }
+.is-sheet.has-actions .table th:last-child, .is-sheet.has-actions .table td:last-child { position: sticky; right: 0; z-index: 2; background: #fff; box-shadow: -1px 0 0 var(--line); }
+.is-sheet.has-actions .table th:last-child { background: #fbfcfa; }
+.is-sheet .table td.sheet-note { max-width: 280px; white-space: normal; }
+.sheet-note small { min-width: 190px; }
+
+/* Importing clients: choose the sheet, look at it, then add. */
+.sheet-drop { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 36px 20px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; }
+.sheet-drop:hover { border-color: var(--sage); }
+.sheet-drop i { font-size: 28px; color: var(--sage); }
+.sheet-drop span { color: var(--muted); }
+.sheet-drop input { max-width: 100%; margin-top: 8px; }
+.sheet-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
+.sheet-counts .metric { padding: 12px 18px; }
+.sheet-counts .metric strong { margin: 2px 0; font-size: 1.45rem; }
+@media (max-width: 760px) { .sheet-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sheet-columns { margin: 0 0 14px; padding: 11px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.sheet-columns summary { cursor: pointer; font-weight: 700; }
+.sheet-columns ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 26px; margin: 10px 0 4px; padding: 0; list-style: none; font-size: .86rem; }
+.sheet-columns li { display: flex; align-items: baseline; gap: 6px; }
+.sheet-columns li span { color: var(--ink-2); }
+.sheet-columns li small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.sheet-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.sheet-tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; background: #fff; color: var(--ink); font-weight: 600; }
+.sheet-tabs button:hover { border-color: var(--sage); }
+.sheet-tabs button[aria-pressed="true"] { border-color: var(--sage); background: var(--sage); color: #fff; }
+.sheet-result { display: inline-block; padding: 4px 10px; border-radius: 99px; font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.sheet-result.is-new { background: var(--theme-soft); color: var(--sage); }
+.sheet-result.is-duplicate { background: #faf2e2; color: #8a6a2f; }
+.sheet-result.is-problem { background: #f9ece8; color: #a55443; }
+.sheet-waiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.page-heading .heading-actions { flex-wrap: wrap; justify-content: flex-end; }
+
+/* A form's extra fields, folded away until they are wanted. */
+.form-more { margin-top: 18px; border-top: 1px solid var(--line); }
+.form-more > summary { padding: 14px 0; color: var(--sage); font-weight: 700; cursor: pointer; }

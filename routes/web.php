@@ -4,6 +4,7 @@ use App\Http\Controllers\{BillingController, DocumentController, InsightsControl
 use App\Http\Middleware\ClinicSession;
 use App\Http\Controllers\BookingProfileController;
 use App\Http\Controllers\ClientCareController;
+use App\Http\Controllers\ClientImportController;
 use App\Http\Controllers\CustomerAccountController;
 use App\Http\Controllers\CustomerPortalController;
 use App\Http\Controllers\ShopController;
@@ -133,6 +134,11 @@ Route::middleware(ClinicSession::class)->group(function (): void {
             Route::post('billing/invoices/{id}/payments', [BillingController::class, 'payment'])->whereNumber('id');
             Route::post('campaigns/{id}/prepare', [WorkflowController::class, 'campaign'])->whereNumber('id');
             Route::post('leads/{id}/convert', [WorkflowController::class, 'convertLead'])->whereNumber('id');
+            Route::get('client-imports', [ClientImportController::class, 'index']);
+            Route::post('client-imports', [ClientImportController::class, 'store'])->middleware('throttle:20,1,client-imports');
+            Route::get('client-imports/{id}', [ClientImportController::class, 'show'])->whereNumber('id');
+            Route::post('client-imports/{id}/add', [ClientImportController::class, 'add'])->whereNumber('id');
+            Route::delete('client-imports/{id}', [ClientImportController::class, 'decline'])->whereNumber('id');
             Route::get('clients/{id}/profile', [ModuleController::class, 'client'])->whereNumber('id');
             Route::get('clients/{id}/overview', [ClientCareController::class, 'overview'])->whereNumber('id');
             Route::post('clients/{id}/verify-email', [ClientCareController::class, 'verifyEmail'])->whereNumber('id');

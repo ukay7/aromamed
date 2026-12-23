@@ -26,6 +26,8 @@
 /.env.mysql.local
 /.env.testing
 /storage/backups
+# Client sheets dropped here hold real names and phone numbers. Never commit them.
+/public/misc
 /vendor
 _ide_helper.php
 Homestead.json

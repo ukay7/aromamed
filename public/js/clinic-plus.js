@@ -357,7 +357,7 @@
             return d.follow_ups.length ? `<ul class="cp-todo">${d.follow_ups.map(f => `<li class="is-${k.esc(f.status)}">${k.icon('phone-alt')}<span><strong>${k.esc(f.reason)}</strong> · ${['booked', 'closed'].includes(f.status) ? k.badge(f.status) : dueLabel(f.due_on)}${f.assigned ? ` · ${k.esc(f.assigned)}` : ''}</span><button class="btn btn-light btn-sm" data-follow-up="${f.id}">Open</button></li>`).join('')}</ul>` : '<p class="cp-empty">No follow-ups. They are added from a treatment record or with the Follow-up button.</p>';
         }
         const fields = k.boot().modules.clients.fields;
-        return `<dl class="cp-details">${Object.entries(fields).filter(([key]) => !['marketing_consent'].includes(key)).map(([key, f]) => `<div><dt>${k.esc(f.label)}</dt><dd>${key === 'status' ? k.badge(c[key]) : k.esc(key === 'birth_date' ? day(c[key]) : c[key] ?? '') || '<span class="muted">—</span>'}</dd></div>`).join('')}</dl>${d.can.edit ? '<div class="form-actions"><button class="btn btn-primary" data-cp-edit>Edit details</button></div>' : ''}`;
+        return `<dl class="cp-details">${Object.entries(fields).filter(([key]) => !['marketing_consent'].includes(key)).map(([key, f]) => `<div><dt>${k.esc(f.label)}</dt><dd>${key === 'status' ? k.badge(c[key]) : key === 'photo_url' && /^https?:\/\//i.test(c[key] || '') ? `<a href="${k.esc(c[key])}" target="_blank" rel="noopener noreferrer">Open photo ↗</a>` : k.esc(key === 'birth_date' ? day(c[key]) : c[key] ?? '') || '<span class="muted">—</span>'}</dd></div>`).join('')}</dl>${d.can.edit ? '<div class="form-actions"><button class="btn btn-primary" data-cp-edit>Edit details</button></div>' : ''}`;
     }
 
     function photoThumb(photo, large = false) {

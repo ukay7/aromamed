@@ -6,6 +6,8 @@ $required = static fn (string $label): array => $field($label, 'text', 'required
 $choice = static fn (string $label, array $options): array => $field($label, 'select', 'required|in:'.implode(',', $options), ['options' => $options]);
 $ref = static fn (string $label, string $source, bool $required = true): array => $field($label, 'reference', ($required ? 'required' : 'nullable').'|integer|exists:'.$source.',id', ['source' => $source]);
 $num = static fn (string $label, int $min = 0, int $max = 1000000): array => $field($label, 'number', "required|integer|min:$min|max:$max");
+// Shown under "More details" on a form: the columns a contacts sheet brings that staff rarely type.
+$more = static fn (string $label, string $type = 'text', string $rules = 'nullable|string|max:255'): array => $field($label, $type, $rules, ['more' => true]);
 $money = static fn (string $label): array => $field($label, 'money', 'required|numeric|min:0|max:1000000');
 $date = static fn (string $label, bool $required = true): array => $field($label, 'date', ($required ? 'required' : 'nullable').'|date_format:Y-m-d');
 $bool = static fn (string $label): array => $field($label, 'checkbox', 'boolean');
@@ -16,7 +18,13 @@ $module = static fn (string $title, string $group, string $icon, array $fields, 
 $config = [
     'modules' => [
         'clients' => $module('Clients', 'Your clinic', 'users', [
+            'first_name' => $field('First name'), 'middle_name' => $field('Middle name'), 'last_name' => $field('Last name'),
             'name' => $required('Full name'), 'email' => $field('Email', 'email', 'nullable|email|max:255'), 'phone' => $field('Phone'), 'birth_date' => $date('Date of birth', false), 'address' => $text('Address'), 'occupation' => $field('Occupation'), 'emergency_name' => $field('Emergency contact name'), 'emergency_phone' => $field('Emergency contact number'), 'alerts' => $text('Allergies & alerts'), 'notes' => $text('Notes'), 'marketing_consent' => $bool('Marketing opt-in recorded'), 'status' => $active,
+            'phone_type' => $more('Phone label'), 'phone_2' => $more('Second phone'), 'phone_2_type' => $more('Second phone label'),
+            'name_prefix' => $more('Name prefix'), 'name_suffix' => $more('Name suffix'), 'nickname' => $more('Nickname'), 'file_as' => $more('File as'),
+            'phonetic_first_name' => $more('Phonetic first name'), 'phonetic_middle_name' => $more('Phonetic middle name'), 'phonetic_last_name' => $more('Phonetic last name'),
+            'organization_name' => $more('Organization name'), 'organization_title' => $more('Organization title'), 'organization_department' => $more('Organization department'),
+            'labels' => $more('Labels', 'textarea', 'nullable|string|max:5000'), 'photo_url' => $more('Photo link', 'text', 'nullable|string|max:2000'), 'other_details' => $more('Other details', 'textarea', 'nullable|string|max:20000'),
         ]),
         'appointments' => $module('Appointments', 'Your clinic', 'calendar-alt', [
             'client_id' => $ref('Client', 'clients'), 'service_id' => $ref('Treatment / service', 'services'), 'staff_id' => $ref('Practitioner', 'staff', false) + ['hint' => 'Leave empty to choose at check-in.'], 'room_id' => $ref('Room / chair', 'resources', false), 'device_id' => $ref('Device', 'resources', false), 'client_package_id' => $ref('Client package', 'client_packages', false), 'waitlist_id' => $ref('Waitlist entry (optional)', 'waitlist', false), 'starts_at' => $field('Start time', 'datetime-local', 'required|date_format:Y-m-d\TH:i'), 'duration' => $num('Duration (minutes)', 5, 480), 'buffer' => $num('Buffer (minutes)', 0, 120), 'status' => $choice('Status', ['confirmed', 'checked_in', 'completed', 'cancelled', 'no_show']), 'notes' => $text('Booking notes'),

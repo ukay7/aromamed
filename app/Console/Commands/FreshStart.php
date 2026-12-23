@@ -17,7 +17,7 @@ class FreshStart extends Command
         'gift_card_uses', 'payments', 'invoice_lines', 'package_redemptions', 'record_amendments', 'stock_movements',
         'treatment_records', 'form_requests', 'consents', 'photos', 'message_outbox', 'order_items', 'orders',
         'gift_cards', 'client_packages', 'invoices', 'follow_ups', 'appointments', 'blocked_times', 'waitlist',
-        'memberships', 'reward_entries', 'tasks', 'leads', 'booking_drafts', 'website_messages', 'clients',
+        'memberships', 'reward_entries', 'tasks', 'leads', 'booking_drafts', 'website_messages', 'client_import_rows', 'client_imports', 'clients',
         'customer_accounts', 'audit_logs',
     ];
 
