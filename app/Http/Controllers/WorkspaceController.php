@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Role;
+use App\Services\BookingAvailability;
 use App\Services\BookingProfileService;
 use App\Services\ClinicAccess;
 use App\Services\ClinicBrand;
+use App\Services\SiteCatalog;
+use App\Services\SiteContent;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,9 +36,9 @@ class WorkspaceController extends Controller
         $organization = \Illuminate\Support\Facades\DB::table('organizations')->find($context->organizationId);
         $branches = $context->accessible($user);
         $branch = $branches->firstWhere('id',$context->branchId);
-        $settings = $context->aggregate ? ['clinic_name'=>$organization->name,'location'=>'All branches','currency'=>$organization->currency,'timezone'=>$organization->timezone,'tax_percent'=>0] : DB::table('settings')->whereIn('key',['clinic_name','location','currency','timezone','tax_percent'])->pluck('value','key')->all();
+        $settings = $context->aggregate ? ['clinic_name'=>$organization->name,'location'=>'All branches','currency'=>$organization->currency,'timezone'=>$organization->timezone,'tax_percent'=>0] : DB::table('settings')->whereIn('key',['clinic_name','location','currency','timezone','tax_percent','booking_slot_minutes'])->pluck('value','key')->all();
         if ($context->aggregate && $branches->pluck('currency')->unique()->count() === 1) { $settings['currency']=$branches->first()->currency; }
-        return response()->json(['logo_url'=>ClinicBrand::card($context->aggregate ? null : $context->branchId)['logo_url'],'theme'=>app(\App\Services\BranchTheme::class)->current(),'themes'=>config('clinic_themes'),'user'=>['name'=>$user->name,'role'=>$user->is_org_owner ? 'Organization Owner' : $user->branchRole()?->name,'is_org_owner'=>$user->is_org_owner], 'organization'=>$organization,'branches'=>$branches,'branch'=>$branch,'selected_branch'=>$context->aggregate?'all':$context->branchId,'aggregate'=>$context->aggregate,'menu'=>$access->menu($user),'modules'=>$modules,'settings'=>$settings,'booking_url'=>$branch?'/book/'.$branch->slug:'/book','permissions'=>['dashboard'=>$user->allowed('dashboard.view'),'reports'=>$user->allowed('reports.view'),'settings'=>!$context->aggregate && $user->allowed('settings.view'),'settings_edit'=>!$context->aggregate && $user->allowed('settings.edit')]]);
+        return response()->json(['logo_url'=>ClinicBrand::card($context->aggregate ? null : $context->branchId)['logo_url'],'theme'=>app(\App\Services\BranchTheme::class)->current(),'themes'=>config('clinic_themes'),'user'=>['name'=>$user->name,'role'=>$user->is_org_owner ? 'Organization Owner' : $user->branchRole()?->name,'is_org_owner'=>$user->is_org_owner], 'organization'=>$organization,'branches'=>$branches,'branch'=>$branch,'selected_branch'=>$context->aggregate?'all':$context->branchId,'aggregate'=>$context->aggregate,'menu'=>$access->menu($user),'modules'=>$modules,'settings'=>$settings,'booking_url'=>$branch?'/book/'.$branch->slug:'/book','features'=>['add_branches'=>(bool) config('clinic.add_branches')],'permissions'=>['dashboard'=>$user->allowed('dashboard.view'),'reports'=>$user->allowed('reports.view'),'settings'=>!$context->aggregate && $user->allowed('settings.view'),'settings_edit'=>!$context->aggregate && $user->allowed('settings.edit')]]);
     }
 
     public function login(Request $request): mixed
@@ -142,14 +145,15 @@ class WorkspaceController extends Controller
     public function settings(Request $request): JsonResponse
     {
         abort_unless($request->user()->allowed('settings.view'), 403);
-        app(BranchContext::class)->requireBranch();
+        $branch = app(BranchContext::class)->requireBranch();
         $settings = DB::table('settings')->whereNotIn('key', array_values(ClinicBrand::IMAGES))->pluck('value', 'key')->all();
         $brand = ClinicBrand::details();
+        $teamHours = collect(app(SiteCatalog::class)->teamHours($branch))->map(fn (array $row): string => $row['days'].': '.$row['hours'])->implode("\n");
 
         $unsaved = collect(ClinicBrand::KEYS)->diff(array_values(ClinicBrand::IMAGES))->mapWithKeys(fn (string $key): array => [$key => $brand[$key]])->all();
 
-        return response()->json($settings + $unsaved + [
-            'cancellation_notice_hours' => '12',
+        return response()->json(SiteContent::aboutTexts($branch) + $settings + $unsaved + [
+            'cancellation_notice_hours' => '12', 'booking_slot_minutes' => '15', 'team_hours' => $teamHours,
             'logo_url' => ClinicBrand::imageUrl($brand['logo_path']), 'has_logo' => (bool) $brand['logo_path'],
             'invoice_logo_url' => ClinicBrand::imageUrl($brand['invoice_logo_path']), 'has_invoice_logo' => (bool) $brand['invoice_logo_path'],
             'defaults' => collect(config('clinic_brand'))->except(array_values(ClinicBrand::IMAGES))->filter()->all(),
@@ -183,10 +187,13 @@ class WorkspaceController extends Controller
         abort_unless($request->user()->allowed('settings.edit'), 403);
         $branch=app(BranchContext::class)->requireBranch();
         $data = $request->validate([
-            'clinic_name' => 'required|string|max:100', 'location' => 'required|string|max:150', 'currency' => 'required|in:CAD,USD,GBP,PKR,AED,EUR', 'timezone' => 'required|timezone', 'tax_percent' => 'required|numeric|between:0,100', 'email' => 'nullable|email', 'phone' => 'nullable|string|max:40', 'booking_notice_hours' => 'required|integer|between:0,168', 'cancellation_notice_hours' => 'sometimes|required|integer|between:0,168', 'reminder_hours' => 'required|integer|between:1,168',
+            'clinic_name' => 'required|string|max:100', 'location' => 'required|string|max:150', 'currency' => 'required|in:CAD,USD,GBP,PKR,AED,EUR', 'timezone' => 'required|timezone', 'tax_percent' => 'required|numeric|between:0,100', 'email' => 'nullable|email', 'phone' => 'nullable|string|max:40', 'booking_notice_hours' => 'required|integer|between:0,168', 'cancellation_notice_hours' => 'sometimes|required|integer|between:0,168', 'booking_slot_minutes' => ['sometimes', 'required', Rule::in(BookingAvailability::STEP_CHOICES)], 'reminder_hours' => 'required|integer|between:1,168',
             'legal_name' => 'nullable|string|max:150', 'tagline' => 'nullable|string|max:120', 'tax_number' => 'nullable|string|max:40', 'address_line' => 'nullable|string|max:150', 'city_line' => 'nullable|string|max:150', 'website' => 'nullable|string|max:255',
             'instagram' => 'nullable|string|max:255', 'facebook' => 'nullable|string|max:255', 'tiktok' => 'nullable|string|max:255', 'youtube' => 'nullable|string|max:255', 'whatsapp' => 'nullable|string|max:255', 'google_reviews' => 'nullable|string|max:255',
-            'form_footer' => 'nullable|string|max:2000', 'invoice_footer' => 'nullable|string|max:2000','theme_key'=>['sometimes','required',Rule::in([...array_keys(config('clinic_themes')),'custom'])],'theme_primary'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/','theme_sidebar'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/','theme_background'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/']);
+            'map_link' => ['nullable', 'string', 'max:500', 'regex:#^https?://#i'], 'opening_hours' => 'nullable|string|max:600',
+            'about_intro' => 'nullable|string|max:200', 'about_title' => 'nullable|string|max:120', 'about_text' => 'nullable|string|max:3000', 'about_points' => 'nullable|string|max:400',
+            'about_promises_title' => 'nullable|string|max:120', 'about_promises' => 'nullable|string|max:1500', 'about_team_title' => 'nullable|string|max:120', 'about_team_text' => 'nullable|string|max:1000', 'about_team_points' => 'nullable|string|max:800',
+            'form_footer' => 'nullable|string|max:2000', 'invoice_footer' => 'nullable|string|max:2000','theme_key'=>['sometimes','required',Rule::in([...array_keys(config('clinic_themes')),'custom'])],'theme_primary'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/','theme_sidebar'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/','theme_background'=>'required_if:theme_key,custom|nullable|regex:/^#[a-fA-F0-9]{6}$/'], ['map_link.regex' => 'Paste the full Google Maps link, starting with https://.']);
         app(\App\Services\BranchTheme::class)->validateColors($data);
         DB::transaction(function () use ($data,$branch): void {
             $existing=\Illuminate\Support\Facades\DB::table('branches')->where('id',$branch)->lockForUpdate()->first();

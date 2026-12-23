@@ -38,6 +38,7 @@
             </div>
         </div>
     </main>
+    @include('partials.booking-footer')
     @stack('scripts')
 </body>
 </html>

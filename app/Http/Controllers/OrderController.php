@@ -26,7 +26,7 @@ class OrderController extends Controller
             ->when(! in_array($status, ['open', 'all'], true), fn ($query) => $query->where('orders.status', $status))
             ->when($data['search'] ?? null, fn ($query, string $search) => $query->where(fn ($inner) => $inner->where('orders.number', 'like', "%{$search}%")->orWhere('clients.name', 'like', "%{$search}%")->orWhere('clients.email', 'like', "%{$search}%")))
             ->orderByDesc('orders.id')->limit(200)
-            ->get(['orders.id', 'orders.number', 'orders.source', 'orders.status', 'orders.total_cents', 'orders.created_at', 'orders.invoice_id', 'orders.client_id', 'clients.name as client', 'clients.phone']);
+            ->get(['orders.id', 'orders.number', 'orders.source', 'orders.status', 'orders.discount_cents', 'orders.total_cents', 'orders.created_at', 'orders.invoice_id', 'orders.client_id', 'clients.name as client', 'clients.phone']);
         $items = DB::table('order_items')->whereIn('order_id', $orders->pluck('id'))->get()->groupBy('order_id');
 
         return response()->json(['data' => $orders->map(fn (object $order): array => (array) $order + [

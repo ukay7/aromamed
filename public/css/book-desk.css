@@ -1,0 +1,104 @@
+/* Aroma Med Spa: booking at the desk.
+   Loaded after book-one.css on the staff booking page only. The booking box is the website's; this file adds
+   the bar of drafts, the client picker in the box's head, what only staff choose, and the page after confirming. */
+
+/* ---------- The bar: brand, drafts, back to the workspace ---------- */
+
+.desk-mast .mast-inner { gap: 16px; }
+.desk-mast .brand, .desk-mast .mast-nav { flex: none; }
+.desk-drafts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
+.desk-drafts::-webkit-scrollbar { display: none; }
+.desk-drafts-label { flex: none; margin-right: 2px; color: var(--muted); font: 800 .62rem/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; }
+.desk-draft { flex: none; display: inline-flex; align-items: center; height: 32px; border: 1px solid var(--line-2); border-radius: 999px; background: #fff; overflow: hidden; transition: border-color .2s, background .2s; }
+.desk-draft:hover { border-color: var(--brand-line); }
+.desk-draft.is-open { border-color: var(--brand); background: var(--brand-soft); }
+.desk-draft a { display: inline-flex; align-items: center; gap: 7px; max-width: 200px; height: 100%; padding: 0 4px 0 13px; color: var(--ink); font-size: .78rem; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.desk-draft a b { display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--brand); color: #fff; font-size: .66rem; font-weight: 800; }
+.desk-draft button { display: grid; place-items: center; min-width: 26px; height: 100%; padding: 0 9px 0 4px; color: var(--muted); font-size: .7rem; font-weight: 800; white-space: nowrap; transition: color .2s; }
+.desk-draft button .icon { width: 11px; height: 11px; }
+.desk-draft button:hover, .desk-draft button.is-armed { color: var(--danger); }
+
+.desk-flash { margin: 8px auto 0; padding: 8px 14px; border-radius: 12px; background: #fdf3e3; color: #7a4d0b; font-size: .82rem; font-weight: 700; }
+
+/* ---------- The head of the box: who the booking is for ---------- */
+
+.bk-head.is-desk { align-items: center; gap: 8px 14px; }
+.bk-head.is-desk h1 { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-client { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 520px; }
+.bk-client .pick { flex: 1; }
+.bk-client .pick-button { height: 40px; }
+.bk-client .btn { flex: none; min-height: 40px; }
+.bk-client .btn:hover .icon { transform: none; }
+.bk-head .bk-alert { max-width: 340px; margin-left: auto; padding: 6px 12px; border-radius: 999px; background: #fdf3e3; color: #7a4d0b; font-weight: 700; }
+.bk-head .bk-alert .icon { flex: none; color: #b0720f; }
+.bk-head .bk-alert span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- What only staff choose ---------- */
+
+.bk-as.is-missing { background: #fdf3e3; color: #7a4d0b; font-weight: 700; }
+.bk-desk .bk-field .pick-button { height: 36px; font-size: .86rem; }
+.bk-slot:disabled { border-style: dashed; color: var(--muted); opacity: .45; }
+.bk-slot:disabled:hover { border-color: var(--line-2); color: var(--muted); }
+
+/* ---------- The booking beside the box ---------- */
+
+.bk-line.is-stale { border-color: #f0c9cf; background: #fbecee; }
+.bk-stale { display: block; margin-top: 3px; color: #7d2537; font-size: .7rem; font-weight: 700; line-height: 1.35; }
+/* The discount staff may give: a number with a choice of dollars or percent, under the totals. */
+.bk-totals .is-discount, .bk-totals .is-discount dd { color: var(--brand); }
+.bk-desk-discount { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.bk-desk-discount label { flex: 1; margin: 0; color: var(--ink-2); font-size: .8rem; font-weight: 700; }
+.bk-desk-discount input { width: 92px; height: 34px; padding: 0 10px; border: 1.5px solid var(--line-2); border-radius: 10px; background: #fdfbfa; outline: none; font-size: .86rem; font-weight: 700; text-align: right; transition: border-color .2s, box-shadow .2s, background .2s; }
+.bk-desk-discount input::placeholder { color: #b5a9ae; font-weight: 600; }
+.bk-desk-discount input:focus { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px var(--brand-tint); }
+.bk-desk-discount input.is-wrong { border-color: var(--danger); }
+.bk-desk-discount-kind { display: inline-flex; flex: none; overflow: hidden; border: 1.5px solid var(--line-2); border-radius: 10px; }
+.bk-desk-discount-kind button { width: 32px; height: 31px; border: 0; background: #fdfbfa; color: var(--muted); font-size: .84rem; font-weight: 800; cursor: pointer; transition: background .2s, color .2s; }
+.bk-desk-discount-kind button + button { border-left: 1.5px solid var(--line-2); }
+.bk-desk-discount-kind button[aria-pressed=true] { background: var(--brand); color: #fff; }
+.bk-desk-discount-kind button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.bk-desk-discount-hint { margin: 6px 0 0; color: var(--danger); font-size: .74rem; font-weight: 700; text-align: right; }
+
+.bk-desk-note { display: block; margin-top: 10px; }
+.bk-desk-note input { width: 100%; height: 36px; padding: 0 11px; border: 1.5px solid var(--line-2); border-radius: 10px; background: #fdfbfa; outline: none; font-size: .82rem; transition: border-color .2s, box-shadow .2s, background .2s; }
+.bk-desk-note input::placeholder { color: #b5a9ae; }
+.bk-desk-note input:focus { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px var(--brand-tint); }
+.bk-cart > .bk-note { margin-top: 10px; }
+.bk-desk-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.bk-link.is-quiet { color: var(--muted); }
+.bk-link.is-quiet:hover, .bk-link.is-armed { color: var(--danger); }
+
+/* ---------- Adding someone who is not a client yet ---------- */
+
+.desk-dialog { width: min(520px, calc(100vw - 32px)); }
+.desk-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.desk-dialog form > .bk-note { margin: 0 18px 10px; }
+.desk-dialog .bk-field input { height: 40px; }
+
+/* ---------- After confirming ---------- */
+
+.bk-page.is-done { height: auto; min-height: 100dvh; overflow: visible; }
+.desk-done { display: grid; justify-items: center; padding: 26px 0 44px; }
+.desk-done-card { width: min(700px, 100%); padding: 28px 30px 26px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); box-shadow: var(--shadow); text-align: center; }
+.desk-done-card .eyebrow { justify-content: center; }
+.desk-done-card h1 { margin: 6px 0 0; }
+.desk-done-ref { margin: 8px 0 0; color: var(--ink-2); font-size: .92rem; }
+.desk-done-list { display: grid; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; text-align: left; }
+.desk-done-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); }
+.desk-done-list strong { display: block; font-size: .9rem; line-height: 1.3; overflow-wrap: anywhere; }
+.desk-done-list small { display: block; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.desk-done-list span { padding: 3px 10px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: .7rem; font-weight: 800; white-space: nowrap; }
+.desk-done-list b { font-size: .9rem; white-space: nowrap; }
+.desk-done-card .bk-totals { margin-top: 14px; text-align: left; }
+.desk-done-note { margin: 14px 0 0; color: var(--muted); font-size: .82rem; font-weight: 600; }
+.desk-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+
+@media (max-width: 900px) {
+    .desk-mast .brand-word small { display: none; }
+    .desk-mast .mast-nav .btn { padding: 0 12px; }
+    .bk-client { flex-basis: 100%; max-width: none; }
+    .bk-head .bk-alert { max-width: 100%; margin-left: 0; }
+    .desk-done-card { padding: 22px 16px 20px; }
+    .desk-done-list li { grid-template-columns: minmax(0, 1fr) auto; }
+    .desk-done-list span { grid-column: 1; justify-self: start; }
+}

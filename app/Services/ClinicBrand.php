@@ -84,11 +84,42 @@ final class ClinicBrand
         $details = self::details($branchId);
         foreach ([$details['invoice_logo_path'], $details['logo_path']] as $path) {
             if ($path && Storage::disk('local')->exists($path)) {
-                return 'data:'.Storage::disk('local')->mimeType($path).';base64,'.base64_encode(Storage::disk('local')->get($path));
+                return self::printSized((string) Storage::disk('local')->get($path), (string) Storage::disk('local')->mimeType($path));
             }
         }
 
-        return 'data:image/png;base64,'.base64_encode((string) file_get_contents(public_path(self::DEFAULT_LOGO)));
+        return self::printSized((string) file_get_contents(public_path(self::DEFAULT_LOGO)), 'image/png');
+    }
+
+    /**
+     * A data URI of the image, scaled down to at most 240 pixels on its longest side: sharp in print at logo size,
+     * while a full-size upload would make every PDF hundreds of kilobytes. Other formats, or no GD, keep the original.
+     */
+    private static function printSized(string $bytes, string $mime): string
+    {
+        $original = 'data:'.$mime.';base64,'.base64_encode($bytes);
+        if (! function_exists('imagecreatefromstring') || ! in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            return $original;
+        }
+        $image = @imagecreatefromstring($bytes);
+        if ($image === false) {
+            return $original;
+        }
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $scale = 240 / max($width, $height, 1);
+        if ($scale >= 1) {
+            return $original;
+        }
+        $small = imagecreatetruecolor(max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)));
+        imagealphablending($small, false);
+        imagesavealpha($small, true);
+        imagefill($small, 0, 0, (int) imagecolorallocatealpha($small, 255, 255, 255, 127));
+        imagecopyresampled($small, $image, 0, 0, 0, 0, imagesx($small), imagesy($small), $width, $height);
+        ob_start();
+        imagepng($small, null, 9);
+
+        return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
     }
 
     /** Saves an uploaded image under the branch's public media folder and returns its path. */

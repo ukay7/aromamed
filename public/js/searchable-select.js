@@ -41,7 +41,7 @@
         select.setAttribute('aria-hidden', 'true');
 
         const isOpen = () => opened === picker;
-        const isBlank = option => option.value === '' && !multiple && ['Select…', 'None'].includes(option.textContent.trim());
+        const isBlank = option => option.value === '' && !multiple && (option.hasAttribute('data-blank') || ['Select…', 'None'].includes(option.textContent.trim()));
 
         function sync() {
             const chosen = Array.from(select.selectedOptions).filter(option => !isBlank(option)).map(option => option.textContent.trim());

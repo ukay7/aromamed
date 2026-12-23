@@ -39,7 +39,7 @@
         <div class="entry-inner">
             <p class="today" data-today>{{ now()->format('l, F j') }}</p>
             <h1 data-greeting>Welcome back</h1>
-            <p class="intro">Sign in to your clinic workspace.</p>
+            <p class="intro">Staff sign in. Open your clinic workspace.</p>
 
             @if ($errors->any())
                 <div class="auth-error" id="login-error" role="alert">
@@ -75,7 +75,8 @@
 
         <footer>
             <span>© {{ date('Y') }} {{ $brandCard['name'] }}</span>
-            <a href="/book">Here for a treatment? <b>Book a visit</b></a>
+            <a href="/account/login">Are you a client? <b>Client sign in</b></a>
+            <a href="/">Here for a treatment? <b>Book a visit</b></a>
         </footer>
     </main>
     <script src="{{ asset('js/login.js') }}?v={{ filemtime(public_path('js/login.js')) }}" defer></script>

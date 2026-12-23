@@ -249,7 +249,7 @@
         if (run !== k.run()) return;
         profile = {id, tab: tab || (profile?.id === id ? profile.tab : 'overview'), data};
         $('#breadcrumb').textContent = data.client.name;
-        k.setRows(data.visits.map(v => ({...v, client_id_label: data.client.name, service_id_label: v.service, staff_id_label: v.practitioner})));
+        k.setRows(data.visits.map(v => ({...v, client_id_label: data.client.name, service_id_label: v.service, staff_id_label: v.practitioner || 'At check-in'})));
         drawProfile();
     }
 
@@ -302,7 +302,7 @@
     }
 
     function visitRow(v) {
-        return `<tr><td><button class="link-button" data-booking="${v.id}">${k.esc(v.reference)}</button></td><td>${when(v.starts_at)}</td><td>${k.esc(v.service)}${v.session ? `<small>${session(v.session)}</small>` : ''}</td><td>${k.esc(v.practitioner || '')}</td><td>${k.badge(v.status)}</td></tr>`;
+        return `<tr><td><button class="link-button" data-booking="${v.id}">${k.esc(v.reference)}</button></td><td>${when(v.starts_at)}</td><td>${k.esc(v.service)}${v.session ? `<small>${session(v.session)}</small>` : ''}</td><td>${k.esc(v.practitioner || 'At check-in')}</td><td>${k.badge(v.status)}</td></tr>`;
     }
 
     function tabHtml(tab, {unpaid, upcoming, pending, openCalls}) {
@@ -315,7 +315,7 @@
                 ...openCalls.map(f => `<li>${k.icon('phone-alt')}<span><strong>${k.esc(f.reason)}</strong> · ${dueLabel(f.due_on)}</span><button class="btn btn-light btn-sm" data-follow-up="${f.id}">Open</button></li>`),
             ];
             return `<div class="cp-grid"><section class="cp-card"><h2>Needs attention</h2>${attention.length ? `<ul class="cp-todo">${attention.join('')}</ul>` : '<p class="cp-empty">Nothing waiting. All paid, signed and followed up.</p>'}</section>
-                <section class="cp-card"><h2>Coming up</h2>${upcoming.length ? `<ul class="cp-list">${upcoming.slice(0, 5).map(v => `<li><button class="link-button" data-booking="${v.id}">${when(v.starts_at)}</button><span>${k.esc(v.service)}${v.session ? ` · ${session(v.session)}` : ''} · ${k.esc(v.practitioner || '')}</span></li>`).join('')}</ul>` : '<p class="cp-empty">No upcoming visits.</p>'}</section>
+                <section class="cp-card"><h2>Coming up</h2>${upcoming.length ? `<ul class="cp-list">${upcoming.slice(0, 5).map(v => `<li><button class="link-button" data-booking="${v.id}">${when(v.starts_at)}</button><span>${k.esc(v.service)}${v.session ? ` · ${session(v.session)}` : ''} · ${k.esc(v.practitioner || 'At check-in')}</span></li>`).join('')}</ul>` : '<p class="cp-empty">No upcoming visits.</p>'}</section>
                 ${(d.packages || []).filter(p => p.sessions_used < p.sessions_total).length ? `<section class="cp-card"><h2>Packages</h2>${packagesHtml(d.packages.filter(p => p.sessions_used < p.sessions_total))}</section>` : ''}
                 ${c.notes ? `<section class="cp-card"><h2>Notes</h2><p class="cp-notes">${k.esc(c.notes)}</p></section>` : ''}</div>`;
         }
@@ -395,7 +395,7 @@
         const card = f => `<li class="fu"><button class="fu-main" data-follow-up="${f.id}"><strong>${k.esc(f.client)}</strong><span>${k.esc(f.reason)}</span><small>${dueLabel(f.due_on)}${f.status === 'contacted' ? ' · called, waiting' : ''}</small></button>${f.phone ? `<a class="row-action" href="tel:${k.esc(f.phone)}" data-hint="Call ${k.esc(f.phone)}" aria-label="Call ${k.esc(f.client)}">${k.icon('phone')}</a>` : ''}${can('appointments', 'create') ? actionButton(`data-follow-book="${f.id}"`, 'calendar-plus', 'Book next visit') : ''}</li>`;
         $('#content').innerHTML = k.heading('Follow-ups', 'Clients to call about their next visit. They show on the calendar as reminders, not bookings.', k.newButton('follow_ups', 'Add follow-up'))
             + `<section class="panel page-card"><div class="fu-board">${groups.map(([name, list]) => `<section class="fu-col ${name === 'Overdue' && list.length ? 'is-late' : ''}"><h2>${name}<b>${list.length}</b></h2>${list.length ? `<ul>${list.map(card).join('')}</ul>` : '<p class="cp-empty">Nothing here.</p>'}</section>`).join('')}</div></section>`
-            + (done.length ? `<h2 class="cp-sub">Recently done</h2><ul class="cp-todo">${done.map(f => `<li>${k.icon(f.status === 'booked' ? 'calendar-check' : 'check')}<span><strong>${k.esc(f.client_id_label)}</strong> · ${k.esc(f.reason)} · ${k.badge(f.status)}</span><button class="btn btn-light btn-sm" data-follow-up="${f.id}">Open</button></li>`).join('')}</ul>` : '');
+            + (done.length ? `<section class="panel page-card page-card-next"><h2 class="cp-sub">Recently done</h2><ul class="cp-todo">${done.map(f => `<li>${k.icon(f.status === 'booked' ? 'calendar-check' : 'check')}<span><strong>${k.esc(f.client_id_label)}</strong> · ${k.esc(f.reason)} · ${k.badge(f.status)}</span><button class="btn btn-light btn-sm" data-follow-up="${f.id}">Open</button></li>`).join('')}</ul></section>` : '');
     };
 
     async function followUp(id) {
@@ -423,13 +423,15 @@
         if (!d.follow_ups) return '';
         return `<section class="dash-panel"><div class="dash-panel-head"><h2>Calls to make</h2><a href="/admin/follow_ups" data-route="follow_ups">All follow-ups</a></div>
             ${d.follow_ups.length ? `<ul class="todo calls">${d.follow_ups.map(f => `<li><button class="link-button" data-follow-up="${f.id}"><strong>${k.esc(f.client)}</strong></button><small>${k.esc(f.reason)} · ${dueLabel(f.due_on)}</small>${f.phone ? `<a href="tel:${k.esc(f.phone)}" class="call-link" aria-label="Call ${k.esc(f.client)}">${k.icon('phone')}</a>` : ''}</li>`).join('')}</ul>` : '<div class="dash-empty"><strong>No calls due in the next 3 days</strong></div>'}
-            ${d.new_orders ? `<a class="stock-note" href="/admin/orders" data-route="orders">${k.icon('shopping-bag')}<span>${d.new_orders} new online ${d.new_orders === 1 ? 'order' : 'orders'} to invoice</span></a>` : ''}
+            ${d.new_messages ? `<a class="stock-note" href="/admin/website_messages" data-route="website_messages">${k.icon('envelope-open-text')}<span>${d.new_messages} new website ${d.new_messages === 1 ? 'message' : 'messages'} to answer</span></a>` : ''}
+            ${d.new_orders ? `<a class="stock-note" href="/admin/orders" data-route="orders">${k.icon('shopping-bag')}<span>${d.new_orders} new ${d.new_orders === 1 ? 'order' : 'orders'} to invoice</span></a>` : ''}
             ${d.unscheduled ? `<a class="stock-note" href="/admin/orders" data-route="orders">${k.icon('calendar-plus')}<span>${d.unscheduled} bought ${d.unscheduled === 1 ? 'treatment has' : 'treatments have'} no time yet</span></a>` : ''}</section>`;
     }
 
     /* ---------------------------------------------------------------- Orders */
 
     const orderState = {status: 'open', search: ''};
+    const orderSource = {clinic: 'At the clinic', staff: 'Booked at the desk'};
     const itemStatus = {to_schedule: 'Time not chosen', scheduled: 'Booked', done: 'Done', to_collect: 'To pick up', collected: 'Picked up', active: 'Active', pending: 'Active once paid', cancelled: 'Cancelled'};
     const filterBar = (state, options, search) => `<div class="list-filters"><div class="seg-filter" role="group" aria-label="Show">${options.map(([value, label]) => `<button type="button" data-filter="${value}" aria-pressed="${state.status === value}">${label}</button>`).join('')}</div><label class="filter-search">${k.icon('search')}<input type="search" data-list-search value="${k.esc(state.search)}" placeholder="${k.esc(search)}" aria-label="${k.esc(search)}"></label></div>`;
 
@@ -437,15 +439,21 @@
         const result = await k.api(`orders?status=${orderState.status}&search=${encodeURIComponent(orderState.search)}`);
         if (run !== k.run()) return;
         const rows = result.data;
-        $('#content').innerHTML = k.heading('Orders', 'Every sale: online orders and invoices made at the clinic. Online orders get their invoice when the client comes in.')
+        $('#content').innerHTML = k.heading('Orders', 'Every sale: website orders, bookings made at the desk and invoices made at the clinic. An order gets its invoice when the client comes in.')
             + filterBar(orderState, [['open', 'Open'], ['paid', 'Paid'], ['cancelled', 'Cancelled'], ['all', 'All']], 'Search order, client or email')
-            + '<section class="panel">' + (rows.length ? `<div class="table-responsive"><table class="table order-table"><thead><tr><th>Order</th><th>Client</th><th>What</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(o => `<tr>
-                <td><strong>${k.esc(o.number)}</strong><small class="muted d-block">${shortDay(o.created_at)} · ${o.source === 'clinic' ? 'At the clinic' : 'Online'}</small></td>
+            + '<section class="panel">' + (rows.length ? `<div class="table-responsive"><table class="table order-table"><thead><tr><th>Order</th><th>Client</th><th>What</th><th>Discount</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(o => `<tr>
+                <td><strong>${k.esc(o.number)}</strong><small class="muted d-block">${shortDay(o.created_at)} · ${orderSource[o.source] || 'Online'}</small></td>
                 <td><button class="link-button" data-client="${o.client_id}">${k.esc(o.client)}</button>${o.phone ? `<small class="muted d-block">${k.esc(o.phone)}</small>` : ''}</td>
                 <td>${k.esc(o.items.slice(0, 3).join(', '))}${o.items.length > 3 ? ` +${o.items.length - 3}` : ''}${o.to_schedule ? `<small class="flag">${o.to_schedule} without a time</small>` : ''}${o.to_collect ? `<small class="flag">${o.to_collect} to pick up</small>` : ''}</td>
+                <td>${o.discount_cents > 0 ? `−${k.money(o.discount_cents)}` : '<span class="muted">—</span>'}</td>
                 <td>${k.money(o.total_cents)}</td><td>${k.badge(o.status)}</td>
                 <td class="text-right">${actionButton(`data-order="${o.id}"`, 'eye', 'Open order')}</td></tr>`).join('')}</tbody></table></div>`
-                : k.empty('No orders here.', 'Website orders and clinic invoices show up here.')) + '</section>';
+                : k.empty('No orders here.', 'Website orders, desk bookings and clinic invoices show up here.')) + '</section>';
+        const asked = Number(new URLSearchParams(location.search).get('open'));
+        if (asked) {
+            history.replaceState(history.state, '', '/admin/orders');
+            await orderDetail(asked).catch(error => k.toast(error.message, true));
+        }
     };
     pages.orders.click = async target => {
         if (target.dataset.filter) { orderState.status = target.dataset.filter; await k.reloadCurrent(); return true; }
@@ -473,9 +481,9 @@
             <div><dt>Placed</dt><dd>${when(o.created_at)}</dd></div><div><dt>Status</dt><dd>${k.badge(o.status)}</dd></div>
             ${o.account ? `<div><dt>Online account</dt><dd>${k.esc(o.account.name)} · ${k.esc(o.account.email)}</dd></div>` : ''}
             ${o.gift_card ? `<div><dt>Gift card to use</dt><dd><button class="link-button" data-card="${o.gift_card.id}">${k.esc(o.gift_card.code)}</button> · ${o.gift_card.status === 'active' ? `${k.money(o.gift_card.balance_cents)} left` : k.esc(o.gift_card.status)}</dd></div>` : ''}</dl>
-            ${o.notes ? `<p class="booking-notes"><strong>${o.source === 'clinic' ? 'Invoice note' : 'Client note'}</strong>${k.esc(o.notes)}</p>` : ''}
+            ${o.notes ? `<p class="booking-notes"><strong>${{clinic: 'Invoice note', staff: 'Booking note'}[o.source] || 'Client note'}</strong>${k.esc(o.notes)}</p>` : ''}
             <ul class="order-items">${items}</ul>
-            <div class="invoice-summary">Subtotal ${k.money(o.subtotal_cents)} · Tax ${k.money(o.tax_cents)}<br><strong>Total ${k.money(o.total_cents)}${o.invoice ? ` · ${balance > 0 ? `Balance ${k.money(balance)}` : 'Paid'}` : ''}</strong></div>
+            <div class="invoice-summary">Subtotal ${k.money(o.subtotal_cents)}${o.discount_cents > 0 ? ` · ${o.discount_percent ? `Discount (${Number(o.discount_percent)}%)` : 'Discount'} −${k.money(o.discount_cents)}` : ''} · Tax ${k.money(o.tax_cents)}<br><strong>Total ${k.money(o.total_cents)}${o.invoice ? ` · ${balance > 0 ? `Balance ${k.money(balance)}` : 'Paid'}` : ''}</strong></div>
             <p class="form-hint">${o.invoice ? 'The invoice holds the price. Take the payment from it.' : `Make the invoice when the client comes in. Products are marked picked up when invoiced.${o.gift_card ? ' The gift card is taken as a payment on the invoice by itself.' : ''}`}</p>
             <div class="form-actions">${actions}</div>`);
     }
@@ -650,8 +658,8 @@
         }
         if (profile && k.current() === 'clients' && location.pathname === `/admin/clients/${profile.id}`) {
             const c = profile.data.client;
-            if (data.cpBook !== undefined) { await k.editRecord('appointments', {}, {client_id: c.id}); return true; }
-            if (data.pkBook) { await k.editRecord('appointments', {}, {client_id: c.id, service_id: Number(data.service), client_package_id: Number(data.pkBook)}); return true; }
+            if (data.cpBook !== undefined) { location.assign(`/admin/book?client=${c.id}`); return true; }
+            if (data.pkBook) { location.assign(`/admin/book?client=${c.id}&service=${Number(data.service)}&use=${Number(data.pkBook)}`); return true; }
             if (data.cpPhoto !== undefined) { await k.editRecord('photos', {}, {client_id: c.id}); return true; }
             if (data.cpInvoice !== undefined) { await k.invoiceForm({client_id: c.id}); return true; }
             if (data.cpFollow !== undefined) { await k.editRecord('follow_ups', {}, {client_id: c.id, status: 'open'}); return true; }

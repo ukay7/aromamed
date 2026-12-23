@@ -10,10 +10,11 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Website orders. An order is placed from the cart and paid at the clinic. Each treatment in it is booked
- * at the time chosen in the cart, for the account holder or for someone they booked for; a package is ready
- * to book at once, products are picked up, and a gift card turns on once it is paid. Staff turn the whole
- * order into one invoice, and a gift card code given at checkout pays towards it.
+ * Orders. An order is placed from a cart, on the website by the client or at the desk by staff, and paid at
+ * the clinic. Each treatment in it is booked at the time chosen in the cart, for the account holder or for
+ * someone they booked for; a package is ready to book at once, products are picked up, and a gift card turns
+ * on once it is paid. Staff turn the whole order into one invoice, and a gift card code given at checkout
+ * pays towards it. A discount staff gave at the desk is kept on the order and goes on to its invoice.
  */
 class OrderService
 {
@@ -22,6 +23,12 @@ class OrderService
     public static function number(int $orderId): string
     {
         return 'ORD-'.str_pad((string) $orderId, 6, '0', STR_PAD_LEFT);
+    }
+
+    /** The words beside a discount: "Discount", or "Discount (10%)" when it was given as a percent. */
+    public static function discountLabel(float|string|null $percent): string
+    {
+        return $percent === null ? 'Discount' : 'Discount ('.rtrim(rtrim(number_format((float) $percent, 2, '.', ''), '0'), '.').'%)';
     }
 
     /** The account holder's own client record in the current branch, made or linked when needed. */
@@ -97,7 +104,11 @@ class OrderService
             foreach ($priced['lines'] as $line) {
                 if ($line['type'] === 'service') {
                     $person = $line['visit']['person'];
-                    $this->addVisit($orderId, $number, $person['for'] === 'me' ? $clientId : $this->personFor($account, $person), $line, $account);
+                    $this->addVisit($orderId, $person['for'] === 'me' ? $clientId : $this->personFor($account, $person), $line, [
+                        'for' => $person['for'] === 'me' ? $account->name : $person['name'],
+                        'note' => 'Booked online in order '.$number.' by '.$account->name.' ('.$account->email.').',
+                        'online' => true,
+                    ]);
 
                     continue;
                 }
@@ -110,39 +121,97 @@ class OrderService
     }
 
     /**
-     * Books a treatment from the cart at its chosen time. With a package, the package is bought for the
-     * person visiting and this is its first session.
+     * Staff confirm the booking they filled for a client at the desk. Every visit in it becomes an appointment
+     * of that client, with the practitioner staff chose or none until check-in, and the rest becomes order
+     * items exactly as on the website. The discount given on the draft is kept on the order. The draft is emptied.
+     */
+    public function placeAtDesk(StaffCart $cart, int $clientId, User $user, ?string $notes = null): int
+    {
+        return DB::transaction(function () use ($cart, $clientId, $user, $notes): int {
+            $priced = $cart->priced();
+            if (! $priced['lines']) {
+                throw ValidationException::withMessages(['cart' => 'Add a treatment, a package or a gift card first.']);
+            }
+            if ($priced['removed']) {
+                throw ValidationException::withMessages(['cart' => 'Something in this booking is no longer offered. Refresh the page to see what is left.']);
+            }
+            $taken = collect($cart->summary()['lines'])->firstWhere('stale', true);
+            if ($taken) {
+                throw ValidationException::withMessages(['cart' => $taken['name'].' · '.$taken['detail'].' is no longer free. Remove it and choose another time.']);
+            }
+            $given = $cart->discountGiven();
+            if ($given['type'] === 'amount' && $given['value'] > $priced['subtotal_cents']) {
+                throw ValidationException::withMessages(['discount' => 'The discount is more than the subtotal of this booking. Lower it or take it off.']);
+            }
+            $client = DB::table('clients')->lockForUpdate()->find($clientId);
+            if (! $client || $client->status !== 'active') {
+                throw ValidationException::withMessages(['cart' => 'Choose an active client.']);
+            }
+            $orderId = DB::table('orders')->insertGetId([
+                'number' => 'new-'.Str::random(12), 'client_id' => $clientId, 'customer_account_id' => $client->customer_account_id, 'source' => 'staff', 'status' => 'placed',
+                'subtotal_cents' => $priced['subtotal_cents'], 'discount_cents' => $priced['discount_cents'],
+                'discount_percent' => $given['type'] === 'percent' && $priced['discount_cents'] > 0 ? $given['value'] / 100 : null,
+                'tax_cents' => $priced['tax_cents'], 'total_cents' => $priced['total_cents'],
+                'notes' => $notes ?: null, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $number = self::number($orderId);
+            DB::table('orders')->where('id', $orderId)->update(['number' => $number]);
+            foreach ($priced['lines'] as $line) {
+                if ($line['type'] === 'service') {
+                    $this->addVisit($orderId, $clientId, $line, ['for' => $client->name, 'note' => 'Booked by '.$user->name.' in order '.$number.'.', 'online' => false]);
+
+                    continue;
+                }
+                $this->addItem($orderId, $clientId, $line, $user->id);
+            }
+            $cart->clear();
+
+            return $orderId;
+        }, 3);
+    }
+
+    /**
+     * Books a treatment from a cart at its chosen time. With a package, the package is bought for the person
+     * visiting and this is its first session. At the desk staff may instead use a package the client already
+     * has, and choose the practitioner; a website booking keeps the booking notice and leaves the practitioner
+     * for check-in.
      *
      * @param  array<string, mixed>  $line  a priced cart line
+     * @param  array{for: string, note: string, online: bool}  $booking  who the visit is for, the note kept on it, and where it was booked
      */
-    private function addVisit(int $orderId, string $number, int $clientId, array $line, CustomerAccount $account): void
+    private function addVisit(int $orderId, int $clientId, array $line, array $booking): void
     {
         $visit = $line['visit'];
         $service = DB::table('services')->find($line['id']);
-        $package = $visit['package_id'] ? DB::table('packages')->find($visit['package_id']) : null;
+        $package = ! empty($visit['package_id']) ? DB::table('packages')->find($visit['package_id']) : null;
         $itemId = DB::table('order_items')->insertGetId([
-            'order_id' => $orderId, 'item_type' => $package ? 'package' : 'service', 'item_id' => $package?->id ?? $service->id, 'description' => $line['name'],
+            'order_id' => $orderId, 'item_type' => $package ? 'package' : 'service', 'item_id' => $package?->id ?? $service->id,
+            'description' => $line['name'].(! $package && ! empty($visit['client_package_id']) ? ' · package session' : ''),
             'quantity' => 1, 'unit_price_cents' => $line['unit_cents'], 'total_cents' => $line['total_cents'], 'status' => $package ? 'active' : 'scheduled',
-            'details' => json_encode(['client_id' => $clientId, 'for' => $visit['person']['for'] === 'me' ? $account->name : $visit['person']['name']]), 'created_at' => now(), 'updated_at' => now(),
+            'details' => json_encode(['client_id' => $clientId, 'for' => $booking['for']]), 'created_at' => now(), 'updated_at' => now(),
         ]);
-        $clientPackage = null;
+        $bought = null;
         if ($package) {
-            $clientPackage = DB::table('client_packages')->insertGetId([
+            $bought = DB::table('client_packages')->insertGetId([
                 'client_id' => $clientId, 'package_id' => $package->id, 'starts_on' => today(), 'expires_on' => today()->addDays($package->valid_days),
                 'sessions_total' => $package->sessions, 'sessions_used' => 0, 'order_item_id' => $itemId, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
         try {
-            $this->checkNotice($visit['starts_at']);
+            if ($booking['online']) {
+                $this->checkNotice($visit['starts_at']);
+            }
             $appointmentId = $this->appointments->save([
-                'client_id' => $clientId, 'service_id' => $service->id, 'staff_id' => $visit['staff_id'], 'starts_at' => $visit['starts_at'],
-                'duration' => $service->duration, 'buffer' => $service->buffer, 'status' => 'confirmed', 'client_package_id' => $clientPackage,
-                'notes' => 'Booked online in order '.$number.' by '.$account->name.' ('.$account->email.').',
+                'client_id' => $clientId, 'service_id' => $service->id, 'staff_id' => $visit['staff_id'] ?? null, 'starts_at' => $visit['starts_at'],
+                'duration' => $service->duration, 'buffer' => $service->buffer, 'status' => 'confirmed', 'client_package_id' => $bought ?? ($visit['client_package_id'] ?? null),
+                'notes' => trim($booking['note'].' '.($visit['notes'] ?? '')),
             ]);
-        } catch (ValidationException) {
-            throw ValidationException::withMessages(['cart' => $line['name'].' on '.$line['detail'].' is no longer free. Remove it from your cart and choose another time.']);
+        } catch (ValidationException $problem) {
+            throw ValidationException::withMessages(['cart' => $booking['online']
+                ? $line['name'].' on '.$line['detail'].' is no longer free. Remove it from your cart and choose another time.'
+                : $line['name'].' · '.$line['detail'].': '.collect($problem->errors())->flatten()->first()]);
         }
-        DB::table('order_items')->where('id', $itemId)->update(['appointment_id' => $appointmentId, 'client_package_id' => $clientPackage, 'updated_at' => now()]);
+        DB::table('order_items')->where('id', $itemId)->update(['appointment_id' => $appointmentId, 'client_package_id' => $bought, 'updated_at' => now()]);
         if (! empty($visit['consent'])) {
             DB::table('consents')->insert($visit['consent'] + ['client_id' => $clientId, 'appointment_id' => $appointmentId, 'created_at' => now(), 'updated_at' => now()]);
         }
@@ -182,8 +251,9 @@ class OrderService
 
     /**
      * Books a time for something the client bought: a treatment from an order, or the next session of a package.
+     * The time must be one the treatment is offered at; the practitioner is chosen at check-in.
      *
-     * @param  array{order_item_id?: int|null, client_package_id?: int|null, staff_id: int, starts_at: string}  $data
+     * @param  array{order_item_id?: int|null, client_package_id?: int|null, starts_at: string}  $data
      * @param  list<int>  $clientIds  the clients this account may act for
      */
     public function schedule(array $data, array $clientIds): int
@@ -211,11 +281,13 @@ class OrderService
             }
             $this->checkNotice($data['starts_at']);
             $service = DB::table('services')->where('status', 'active')->find($serviceId);
-            if (! $service || ! DB::table('service_staff')->where('service_id', $serviceId)->where('staff_id', $data['staff_id'])->exists()) {
-                throw ValidationException::withMessages(['staff_id' => 'Choose a practitioner who does this treatment.']);
+            $start = CarbonImmutable::parse($data['starts_at']);
+            $offered = $service ? app(BookingAvailability::class)->week($serviceId, $start->startOfDay(), false)[0]['slots'] : [];
+            if (! in_array($start->format('H:i'), $offered, true)) {
+                throw ValidationException::withMessages(['starts_at' => 'That time was just taken or is not offered. Please choose another time.']);
             }
             $appointmentId = $this->appointments->save([
-                'client_id' => $clientId, 'service_id' => $serviceId, 'staff_id' => $data['staff_id'], 'starts_at' => $data['starts_at'],
+                'client_id' => $clientId, 'service_id' => $serviceId, 'staff_id' => null, 'starts_at' => $data['starts_at'],
                 'duration' => $service->duration, 'buffer' => $service->buffer, 'status' => 'confirmed', 'client_package_id' => $package?->id,
                 'notes' => $orderItem ? 'Booked online from order '.$orderItem->number.'.' : 'Booked online with package '.$package->name.'.',
             ]);
@@ -254,7 +326,7 @@ class OrderService
         return (int) (DB::table('settings')->where('key', 'cancellation_notice_hours')->value('value') ?? 12);
     }
 
-    /** Staff turn an order into one invoice for everything in it. */
+    /** Staff turn an order into one invoice for everything in it, with the discount given on the order. */
     public function invoice(int $orderId, User $user): int
     {
         return DB::transaction(function () use ($orderId, $user): int {
@@ -279,7 +351,7 @@ class OrderService
                 };
             }
             $invoiceId = app(BillingService::class)->invoice([
-                'client_id' => $order->client_id, 'due_on' => today()->toDateString(), 'discount' => 0, 'notes' => 'Order '.$order->number,
+                'client_id' => $order->client_id, 'due_on' => today()->toDateString(), 'discount' => $this->discountFor($order, $lines) / 100, 'notes' => 'Order '.$order->number,
                 'request_id' => (string) Str::uuid(), 'prepared_lines' => $lines,
             ], $user);
             DB::table('orders')->where('id', $orderId)->update(['invoice_id' => $invoiceId, 'status' => 'invoiced', 'updated_at' => now()]);
@@ -288,6 +360,21 @@ class OrderService
 
             return $invoiceId;
         }, 3);
+    }
+
+    /**
+     * The order's discount on the lines being invoiced, in cents: its percent of them, or its amount as far as
+     * they go. It is the money already on the order, unless something in the order was cancelled since.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     */
+    private function discountFor(object $order, array $lines): int
+    {
+        $subtotal = (int) array_sum(array_column($lines, 'total_cents'));
+
+        return $order->discount_percent !== null
+            ? (int) round($subtotal * (float) $order->discount_percent / 100)
+            : min((int) $order->discount_cents, $subtotal);
     }
 
     /**
@@ -307,7 +394,7 @@ class OrderService
             $orderId = DB::table('orders')->insertGetId([
                 'number' => 'new-'.Str::random(12), 'client_id' => $invoice->client_id, 'customer_account_id' => DB::table('clients')->where('id', $invoice->client_id)->value('customer_account_id'),
                 'source' => 'clinic', 'status' => $paid >= $invoice->total_cents ? 'paid' : 'invoiced',
-                'subtotal_cents' => $invoice->subtotal_cents - $invoice->discount_cents, 'tax_cents' => $invoice->tax_cents, 'total_cents' => $invoice->total_cents,
+                'subtotal_cents' => $invoice->subtotal_cents, 'discount_cents' => $invoice->discount_cents, 'tax_cents' => $invoice->tax_cents, 'total_cents' => $invoice->total_cents,
                 'invoice_id' => $invoiceId, 'notes' => $invoice->notes, 'created_at' => $invoice->created_at, 'updated_at' => now(),
             ]);
             DB::table('orders')->where('id', $orderId)->update(['number' => self::number($orderId)]);

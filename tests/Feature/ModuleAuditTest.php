@@ -125,7 +125,8 @@ class ModuleAuditTest extends TestCase
         $this->postJson('/api/branch-selection', ['branch_id'=>$branch])->assertOk();
         foreach (config('clinic.modules') as $module=>$definition) {
             $response = $this->getJson('/api/modules/'.$module)->assertOk();
-            if (! in_array($module, ['roles','users','menu_items','payment_methods'], true)) { $response->assertJsonPath('total', 0); }
+            if (! in_array($module, ['roles','users','menu_items','payment_methods','website_faqs'], true)) { $response->assertJsonPath('total', 0); }
+            if ($module === 'website_faqs') { $response->assertJsonPath('total', count(config('site_content.faqs'))); }
         }
         $this->postJson('/api/modules/clients', ['name'=>'New branch client','email'=>'sample1@example.test','status'=>'active'])->assertOk();
         $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('stats.clients',1)->assertJsonPath('stats.outstanding_cents',0);

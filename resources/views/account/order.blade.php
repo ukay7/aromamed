@@ -24,6 +24,7 @@
     </ul>
     <dl class="totals" style="margin-top:12px;max-width:340px;margin-left:auto">
         <div><dt>Subtotal</dt><dd>{{ $money($order->subtotal_cents) }}</dd></div>
+        @if ($order->discount_cents > 0)<div><dt>{{ \App\Services\OrderService::discountLabel($order->discount_percent) }}</dt><dd>−{{ $money($order->discount_cents) }}</dd></div>@endif
         <div><dt>Tax</dt><dd>{{ $money($order->tax_cents) }}</dd></div>
         <div class="grand"><dt>Total</dt><dd>{{ $money($order->total_cents) }}</dd></div>
     </dl>

@@ -29,28 +29,35 @@ class ClinicWorkflowTest extends TestCase
         return array_replace(['client_id'=>1,'service_id'=>2,'staff_id'=>1,'room_id'=>1,'device_id'=>null,'client_package_id'=>null,'starts_at'=>'2026-10-31T15:00','duration'=>30,'buffer'=>10,'status'=>'confirmed','notes'=>'Test visit'], $extra);
     }
 
-    public function test_the_booking_form_offers_only_free_times_for_the_visit_length(): void
+    public function test_the_booking_form_offers_the_treatments_free_times_and_who_is_free_at_each(): void
     {
         $this->actingAs($this->owner());
-        $slots = fn (array $query = []): array => $this->getJson('/api/appointments/slots?'.http_build_query($query + ['service_id' => 2, 'staff_id' => 1, 'from' => '2026-11-01']))->assertOk()->json('days');
+        $slots = fn (array $query = []): array => $this->getJson('/api/appointments/slots?'.http_build_query($query + ['service_id' => 2, 'from' => '2026-11-01']))->assertOk()->json('days');
         $week = $slots();
         $this->assertCount(7, $week);
-        $this->assertSame(['2026-11-01', 'closed'], [$week[0]['date'], $week[0]['reason']], 'Sunday is a day off.');
+        $this->assertSame(['2026-11-01', 'closed'], [$week[0]['date'], $week[0]['reason']], 'Nobody who does it works on Sundays.');
         $monday = $week[1]['slots'];
         $this->assertNotEmpty($monday);
-        $this->assertNotContains('12:30', $monday, 'A 30 minute visit with 10 minutes of clean-up would run into the 1 PM break.');
+        $this->assertNotContains('12:30', $monday, 'A 30 minute visit with 10 minutes of clean-up would run into the team’s 1 PM break.');
         $this->assertContains('14:00', $monday);
         $this->assertLessThan(count($monday), count($slots(['duration' => 180, 'buffer' => 10])[1]['slots']), 'A longer visit has fewer starting times.');
-        $this->assertSame('2026-10-30', $slots(['from' => '2026-10-30'])[0]['date']);
-        $this->assertNotContains('09:00', $slots(['from' => '2026-10-30'])[0]['slots'], 'Times already past are not offered.');
-
+        $this->travelTo(now()->setTime(9, 20));
+        $today = $slots(['from' => '2026-10-30'])[0];
+        $this->assertSame('2026-10-30', $today['date']);
+        $this->assertNotContains('09:15', $today['slots'], 'Times already past are not offered.');
+        $this->assertContains('09:30', $today['slots']);
         $first = $monday[0];
+        $this->assertSame([1, 2], $week[1]['team'][$first], 'Both practitioners who do it are free then.');
+
         $id = $this->postJson('/api/modules/appointments', $this->booking(['starts_at' => "2026-11-02T{$first}"]))->assertOk()->json('id');
-        $this->assertNotContains($first, $slots()[1]['slots'], 'A booked time is no longer free.');
+        $this->assertNotContains($first, $slots()[1]['slots'], 'Its one place at that time is taken.');
         $this->assertContains($first, $slots(['ignore' => $id])[1]['slots'], 'Moving a visit offers its own time again.');
-        $this->assertNotContains($first, $slots(['staff_id' => 2, 'client_id' => 1])[1]['slots'], 'The client cannot be in two places at once.');
-        $this->assertContains($first, $slots(['staff_id' => 2])[1]['slots']);
-        $this->getJson('/api/appointments/slots?service_id=2&staff_id=3&from=2026-11-02')->assertUnprocessable()->assertJsonValidationErrors('staff_id');
+        DB::table('services')->where('id', 2)->update(['capacity' => 2]);
+        $again = $slots()[1];
+        $this->assertContains($first, $again['slots'], 'With two places the time is offered again.');
+        $this->assertSame([2], $again['team'][$first], 'Only the practitioner who is not busy is listed.');
+        $this->assertNotContains($first, $slots(['client_id' => 1])[1]['slots'], 'The client cannot be in two places at once.');
+        $this->assertNotContains($first, $slots(['room_id' => 1])[1]['slots'], 'The room is taken.');
     }
 
     public function test_dashboard_lists_the_team_on_shift_and_setup_progress(): void
@@ -80,7 +87,7 @@ class ClinicWorkflowTest extends TestCase
         foreach (array_keys(config('clinic.modules')) as $module) { $this->getJson('/api/modules/'.$module)->assertOk(); }
         $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('stats.appointments', 6)->assertJsonPath('stats.outstanding_cents', 5255);
         $this->getJson('/api/reports')->assertOk();
-        $this->get('/book')->assertOk();
+        $this->get('/')->assertOk();
     }
 
     public function test_treatment_only_role_has_filtered_navigation_and_api_denials(): void
@@ -119,6 +126,25 @@ class ClinicWorkflowTest extends TestCase
         $id = $this->postJson('/api/modules/appointments', $this->booking(['duration' => '30', 'buffer' => '10']))->assertOk()->json('id');
         $this->assertDatabaseHas('appointments', ['id' => $id, 'ends_at' => '2026-10-31 15:30:00', 'occupied_until' => '2026-10-31 15:40:00']);
         $this->postJson('/api/modules/appointments', $this->booking(['client_id' => 2, 'starts_at' => '2026-10-31T15:35', 'duration' => '30', 'buffer' => '10']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+    }
+
+    public function test_the_appointments_table_lists_visits_by_time_and_finds_them_by_client_treatment_or_number(): void
+    {
+        $this->actingAs($this->owner());
+        $sooner = $this->postJson('/api/modules/appointments', $this->booking(['client_id' => 2]))->assertOk()->json('id');
+        $later = $this->postJson('/api/modules/appointments', $this->booking(['starts_at' => '2026-10-31T15:40']))->assertOk()->json('id');
+        $mine = fn (string $query): array => array_values(array_intersect(array_column($this->getJson('/api/modules/appointments?from=2026-10-31T15:00&to=2026-10-31T16:30&per_page=500'.$query)->assertOk()->json('rows'), 'id'), [$sooner, $later]));
+
+        $this->assertSame([$later, $sooner], $mine(''));
+        $this->assertSame([$sooner, $later], $mine('&order=asc'));
+        $this->assertSame([$later, $sooner], $mine('&order=desc'));
+        $this->getJson('/api/modules/appointments?order=sideways')->assertUnprocessable()->assertJsonValidationErrors('order');
+
+        $this->assertSame([$sooner], $mine('&order=asc&search=olivia'));
+        $this->assertSame([$sooner], $mine('&order=asc&search='.urlencode('555 0101')));
+        $this->assertSame([$sooner, $later], $mine('&order=asc&search='.urlencode(DB::table('services')->where('id', 2)->value('name'))));
+        $this->assertSame([$later], $mine('&order=asc&search=AM-'.str_pad((string) $later, 6, '0', STR_PAD_LEFT)));
+        $this->assertSame([], $mine('&order=asc&search=nobody-by-this-name'));
     }
 
     public function test_service_practitioner_eligibility_is_enforced(): void

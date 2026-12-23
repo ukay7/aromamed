@@ -7,12 +7,11 @@
     @isset($what['order_item_id'])<input type="hidden" name="order_item_id" value="{{ $what['order_item_id'] }}">@endisset
     @isset($what['client_package_id'])<input type="hidden" name="client_package_id" value="{{ $what['client_package_id'] }}">@endisset
     <input type="hidden" name="starts_at" required>
-    @if ($staff->isEmpty())
-        <p class="box-muted">No practitioner offers this treatment online right now. Please call the clinic to book.</p>
+    @if (! $offered)
+        <p class="box-muted">This treatment cannot be booked online right now. Please call the clinic to book.</p>
     @else
-        <h3>Who would you like to see?</h3>
-        <div class="staff-pick">@foreach ($staff as $member)<label><input type="radio" name="staff_id" value="{{ $member['id'] }}" @checked($loop->first)> {{ $member['name'] }}</label>@endforeach</div>
-        <div class="acct-head" style="margin:18px 0 0">
+        <p class="box-muted">Pick a time. Your practitioner is chosen when you check in at the clinic.</p>
+        <div class="acct-head" style="margin:12px 0 0">
             <div class="month-nav"><button type="button" class="mast-icon" data-week="-1" aria-label="Earlier week">@include('partials.booking-icon', ['name' => 'arrow-left'])</button><h2 data-week-label style="font-size:1.25rem"></h2><button type="button" class="mast-icon" data-week="1" aria-label="Later week">@include('partials.booking-icon', ['name' => 'arrow-right'])</button></div>
         </div>
         <div class="slot-days" data-days aria-live="polite"></div>
@@ -33,7 +32,7 @@
     const today = new Date(start);
     const label = form.querySelector('[data-week-label]');
     const book = form.querySelector('[data-book]');
-    const reasons = { closed: 'Closed', full: 'Fully booked', soon: 'Too soon' };
+    const reasons = { closed: 'Not offered', full: 'Fully booked', soon: 'Too soon' };
     const time = t => { const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
     async function load() {
         form.elements.starts_at.value = ''; book.disabled = true;
@@ -41,7 +40,7 @@
         label.textContent = `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
         form.querySelector('[data-week="-1"]').disabled = start <= today;
         days.innerHTML = '<p class="box-muted">Finding free times…</p>';
-        const params = new URLSearchParams({ staff_id: form.querySelector('[name=staff_id]:checked').value, date: iso(start) });
+        const params = new URLSearchParams({ date: iso(start) });
         ['order_item_id', 'client_package_id'].forEach(name => { if (form.elements[name]) params.set(name, form.elements[name].value); });
         const response = await fetch(`${form.dataset.slots}?${params}`, { headers: { Accept: 'application/json' } });
         const data = await response.json().catch(() => ({}));
@@ -61,7 +60,6 @@
         form.elements.starts_at.value = slot.dataset.slot; book.disabled = false;
     });
     form.querySelectorAll('[data-week]').forEach(button => button.addEventListener('click', () => { start.setDate(start.getDate() + 7 * Number(button.dataset.week)); if (start < today) start = new Date(today); load(); }));
-    form.addEventListener('change', event => { if (event.target.name === 'staff_id') load(); });
     form.addEventListener('submit', () => { book.classList.add('is-loading'); });
     load();
 })();

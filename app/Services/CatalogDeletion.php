@@ -9,14 +9,23 @@ use Illuminate\Validation\ValidationException;
 /**
  * Deletes treatments and categories that nothing depends on.
  * Anything already booked, sold or requested stays, so past records keep their meaning.
+ * Website messages and questions stand alone, so they can always be deleted.
  */
 class CatalogDeletion
 {
+    /** Records nothing else points to, and the column that names them in the "Delete …?" question. */
+    private const STANDALONE = ['website_messages' => 'name', 'website_faqs' => 'question'];
+
     /** @return array{name:string, in_use:list<string>, also_deletes:list<string>} */
     public function check(string $module, int $id): array
     {
         $record = DB::table($module)->find($id);
         abort_unless($record, 404);
+        if (isset(self::STANDALONE[$module])) {
+            $label = $module === 'website_messages' ? $record->name.'’s message' : '“'.Str::limit($record->question, 60).'”';
+
+            return ['name' => $label, 'in_use' => [], 'also_deletes' => []];
+        }
 
         return ['name' => $record->name] + ($module === 'services' ? $this->serviceLinks($id) : $this->categoryLinks($id));
     }
@@ -29,7 +38,9 @@ class CatalogDeletion
             if ($check['in_use']) {
                 throw ValidationException::withMessages(['record' => "{$check['name']} is in use: ".implode(', ', $check['in_use']).'.']);
             }
-            if ($module === 'services') {
+            if (isset(self::STANDALONE[$module])) {
+                DB::table($module)->where('id', $id)->delete();
+            } elseif ($module === 'services') {
                 DB::table('packages')->where('service_id', $id)->delete();
                 DB::table('service_staff')->where('service_id', $id)->delete();
                 DB::table('services')->where('id', $id)->delete();

@@ -1,0 +1,4 @@
+/* Loaded straight after Bootstrap and before the template's own styles.
+   Bootstrap turns every link blue on hover. Here the clinic's color is the fallback instead,
+   and any later rule that colors a link still wins, so nothing else changes. */
+a:hover { color: var(--pureglow-base); }

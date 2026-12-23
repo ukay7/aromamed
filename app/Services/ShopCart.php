@@ -10,13 +10,20 @@ use Illuminate\Validation\ValidationException;
 /**
  * The website cart of one branch, kept in the visitor's session until they check out.
  * Prices are always read again from the catalogue, never trusted from the browser.
- * A treatment goes in only as a booked visit: a practitioner, a time and the person it is for.
+ * A treatment goes in only as a booked visit: a time and the person it is for. The practitioner is chosen at check-in.
  */
 class ShopCart
 {
     public const TYPES = ['service', 'package', 'product', 'gift_card'];
 
+    protected const UNAVAILABLE = 'Sorry, that is not available online right now.';
+
+    protected const FULL = 'Your cart is full. Check out first, then start a new order.';
+
     private const MAX_LINES = 30;
+
+    /** The website sells only what the clinic offers online. Staff at the desk can add anything active. */
+    protected bool $onlineOnly = true;
 
     public function __construct(private BranchContext $context) {}
 
@@ -24,6 +31,12 @@ class ShopCart
     public function items(): array
     {
         return session($this->key(), []);
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    protected function put(array $items): void
+    {
+        session([$this->key() => $items]);
     }
 
     /**
@@ -38,13 +51,13 @@ class ShopCart
             $this->checkVisit($new, $items);
         }
         if (! $this->priced([$new])['lines']) {
-            throw ValidationException::withMessages(['cart' => 'Sorry, that is not available online right now.']);
+            throw ValidationException::withMessages(['cart' => static::UNAVAILABLE]);
         }
         if (! in_array($type, ['gift_card', 'service'], true)) {
             foreach ($items as &$item) {
                 if ($item['type'] === $type && $item['id'] === $id) {
                     $item['quantity'] = min(20, $item['quantity'] + $quantity);
-                    session([$this->key() => $items]);
+                    $this->put($items);
 
                     return;
                 }
@@ -52,10 +65,10 @@ class ShopCart
             unset($item);
         }
         if (count($items) >= self::MAX_LINES) {
-            throw ValidationException::withMessages(['cart' => 'Your cart is full. Check out first, then start a new order.']);
+            throw ValidationException::withMessages(['cart' => static::FULL]);
         }
         $items[] = $new;
-        session([$this->key() => $items]);
+        $this->put($items);
     }
 
     /**
@@ -72,20 +85,20 @@ class ShopCart
         }
         $changed = ['gift' => $gift] + $items[$index];
         if (! $this->priced([$changed])['lines']) {
-            throw ValidationException::withMessages(['cart' => 'Sorry, that is not available online right now.']);
+            throw ValidationException::withMessages(['cart' => static::UNAVAILABLE]);
         }
         $items[$index] = $changed;
-        session([$this->key() => $items]);
+        $this->put($items);
     }
 
     /**
-     * A booked visit must be a free time with a practitioner who does the treatment, and must not clash
-     * with another visit already in the cart for the same practitioner or the same person.
+     * A booked visit must be a free time of the treatment, counting visits of it already in the cart,
+     * and must not clash with another visit in the cart for the same person.
      *
      * @param  array<string, mixed>  $new
      * @param  list<array<string, mixed>>  $items
      */
-    private function checkVisit(array $new, array $items): void
+    protected function checkVisit(array $new, array $items): void
     {
         $visit = $new['visit'];
         $service = DB::table('services')->where('status', 'active')->where('online_booking', true)->find($new['id']);
@@ -93,7 +106,7 @@ class ShopCart
             throw ValidationException::withMessages(['service_id' => 'Choose a treatment available for online booking.']);
         }
         $start = CarbonImmutable::parse($visit['starts_at']);
-        $days = app(BookingAvailability::class)->week((int) $service->id, (int) $visit['staff_id'], $start->startOfDay());
+        $days = app(BookingAvailability::class)->week((int) $service->id, $start->startOfDay(), true, ['held' => $this->held((int) $service->id, $items)]);
         if (! in_array($start->format('H:i'), $days[0]['slots'], true)) {
             throw ValidationException::withMessages(['starts_at' => 'That time was just taken or is too soon. Please choose another time.']);
         }
@@ -108,9 +121,6 @@ class ShopCart
             if ($start >= $otherEnd || $end <= $otherStart) {
                 continue;
             }
-            if ((int) $item['visit']['staff_id'] === (int) $visit['staff_id']) {
-                throw ValidationException::withMessages(['starts_at' => 'You already have this practitioner at that time in your cart. Please choose another time.']);
-            }
             if (self::samePerson($item['visit']['person'], $visit['person'])) {
                 throw ValidationException::withMessages(['starts_at' => self::personLabel($visit['person'], true).' already '.($visit['person']['for'] === 'me' ? 'have' : 'has').' a visit at that time in your cart.']);
             }
@@ -118,39 +128,26 @@ class ShopCart
     }
 
     /**
-     * Takes out of a week of free times the ones that clash with visits already in the cart for this practitioner.
+     * Visits of a treatment already in the cart. They take its places like booked visits, so two people in
+     * one cart cannot both take its last place.
      *
-     * @param  list<array{date: string, slots: list<string>, reason: string|null, notice: bool}>  $days
-     * @return list<array{date: string, slots: list<string>, reason: string|null, notice: bool}>
+     * @param  list<array<string, mixed>>|null  $items
+     * @return list<array{0: string, 1: string}> start and end as Y-m-d H:i:s
      */
-    public function withoutHeld(array $days, int $serviceId, int $staffId): array
+    public function held(int $serviceId, ?array $items = null): array
     {
-        $held = collect($this->items())->filter(fn (array $item): bool => $item['type'] === 'service' && (int) ($item['visit']['staff_id'] ?? 0) === $staffId)
-            ->map(function (array $item): array {
-                $service = DB::table('services')->find($item['id']);
-                $start = CarbonImmutable::parse($item['visit']['starts_at']);
-
-                return [$start, $start->addMinutes((int) ($service->duration ?? 0) + (int) ($service->buffer ?? 0))];
-            });
         $service = DB::table('services')->find($serviceId);
-        if ($held->isEmpty() || ! $service) {
-            return $days;
+        if (! $service) {
+            return [];
         }
         $minutes = (int) $service->duration + (int) $service->buffer;
 
-        return array_map(function (array $day) use ($held, $minutes): array {
-            $day['slots'] = array_values(array_filter($day['slots'], function (string $time) use ($day, $held, $minutes): bool {
-                $start = CarbonImmutable::parse($day['date'].' '.$time);
-                $end = $start->addMinutes($minutes);
+        return collect($items ?? $this->items())->filter(fn (array $item): bool => $item['type'] === 'service' && (int) $item['id'] === $serviceId && ! empty($item['visit']['starts_at']))
+            ->map(function (array $item) use ($minutes): array {
+                $start = CarbonImmutable::parse($item['visit']['starts_at']);
 
-                return $held->every(fn (array $hold): bool => $start >= $hold[1] || $end <= $hold[0]);
-            }));
-            if ($day['slots'] === [] && $day['reason'] === null) {
-                $day['reason'] = 'full';
-            }
-
-            return $day;
-        }, $days);
+                return [$start->toDateTimeString(), $start->addMinutes($minutes)->toDateTimeString()];
+            })->values()->all();
     }
 
     /** @param array<string, mixed> $left @param array<string, mixed> $right */
@@ -197,12 +194,12 @@ class ShopCart
     public function update(string $key, int $quantity): void
     {
         $items = collect($this->items())->map(fn (array $item): array => $item['key'] === $key ? ['quantity' => in_array($item['type'], ['gift_card', 'service'], true) ? 1 : max(1, min(20, $quantity))] + $item : $item);
-        session([$this->key() => $items->values()->all()]);
+        $this->put($items->values()->all());
     }
 
     public function remove(string $key): void
     {
-        session([$this->key() => collect($this->items())->reject(fn (array $item): bool => $item['key'] === $key)->values()->all()]);
+        $this->put(collect($this->items())->reject(fn (array $item): bool => $item['key'] === $key)->values()->all());
     }
 
     public function clear(): void
@@ -216,13 +213,42 @@ class ShopCart
     }
 
     /**
-     * Lines with today's names and prices, and the order total. Lines that can no longer be bought are left out.
+     * The cart as the booking page shows it beside the booking box: each line ready to read, and the totals.
      *
-     * @param  list<array<string, mixed>>|null  $items
-     * @return array{lines: list<array<string, mixed>>, subtotal_cents: int, tax_cents: int, total_cents: int, tax_percent: float, removed: int}
+     * @return array{count: int, lines: list<array{key: string, type: string, name: string, detail: string, for: string|null, price: string, quantity: int}>, subtotal: string, discount: string|null, discount_cents: int, tax: string, tax_label: string, total: string}
+     */
+    public function summary(): array
+    {
+        $priced = $this->priced();
+        $currency = (string) (DB::table('settings')->where('key', 'currency')->value('value') ?? 'CAD');
+        $money = fn (int $cents): string => BookingDocuments::shortMoney($cents, $currency);
+
+        return [
+            'count' => (int) collect($priced['lines'])->sum('quantity'),
+            'lines' => array_map(fn (array $line): array => [
+                'key' => $line['key'], 'type' => $line['type'], 'detail' => $line['detail'], 'for' => $line['for'] ?? null,
+                'name' => ($line['gift']['kind'] ?? '') === 'amount' ? 'Gift card · '.$money((int) $line['total_cents']) : $line['name'],
+                'price' => $money((int) $line['total_cents']), 'quantity' => (int) $line['quantity'],
+            ], $priced['lines']),
+            'subtotal' => $money($priced['subtotal_cents']),
+            'discount' => $priced['discount_cents'] > 0 ? $money($priced['discount_cents']) : null,
+            'discount_cents' => $priced['discount_cents'],
+            'tax' => $money($priced['tax_cents']),
+            'tax_label' => 'Tax ('.rtrim(rtrim(number_format($priced['tax_percent'], 2), '0'), '.').'%)',
+            'total' => $money($priced['total_cents']),
+        ];
+    }
+
+    /**
+     * Lines with today's names and prices, and the order total. Lines that can no longer be bought are left out.
+     * A discount comes off before tax, as on an invoice: tax is charged on what is left of the taxed lines.
+     *
+     * @param  list<array<string, mixed>>|null  $items  lines to price on their own, or nothing for the cart itself
+     * @return array{lines: list<array<string, mixed>>, subtotal_cents: int, discount_cents: int, tax_cents: int, total_cents: int, tax_percent: float, removed: int}
      */
     public function priced(?array $items = null): array
     {
+        $wholeCart = $items === null;
         $items ??= $this->items();
         $lines = [];
         foreach ($items as $item) {
@@ -233,41 +259,58 @@ class ShopCart
         }
         $subtotal = (int) collect($lines)->sum('total_cents');
         $taxable = (int) collect($lines)->where('type', '!=', 'gift_card')->sum('total_cents');
+        $discount = $wholeCart ? max(0, min($subtotal, $this->discountOn($subtotal))) : 0;
         $rate = (float) (DB::table('settings')->where('key', 'tax_percent')->value('value') ?? 0);
-        $tax = (int) round($taxable * $rate / 100);
+        $tax = (int) round(max(0, $taxable - $discount) * $rate / 100);
 
-        return ['lines' => $lines, 'subtotal_cents' => $subtotal, 'tax_cents' => $tax, 'total_cents' => $subtotal + $tax, 'tax_percent' => $rate, 'removed' => count($items) - count($lines)];
+        return ['lines' => $lines, 'subtotal_cents' => $subtotal, 'discount_cents' => $discount, 'tax_cents' => $tax, 'total_cents' => $subtotal - $discount + $tax, 'tax_percent' => $rate, 'removed' => count($items) - count($lines)];
+    }
+
+    /** Money taken off the cart before tax. The website gives none; staff at the desk may give a discount. */
+    protected function discountOn(int $subtotalCents): int
+    {
+        return 0;
+    }
+
+    /**
+     * Who a visit line is for, shown under it in the cart.
+     *
+     * @param  array<string, mixed>  $visit
+     */
+    protected function visitFor(array $visit): ?string
+    {
+        return 'For '.self::personLabel($visit['person']);
     }
 
     /** @param array<string, mixed> $item */
-    private function line(array $item): ?array
+    protected function line(array $item): ?array
     {
         $base = ['key' => $item['key'], 'type' => $item['type'], 'id' => $item['id'], 'quantity' => (int) $item['quantity'], 'gift' => $item['gift'] ?? [], 'visit' => $item['visit'] ?? []];
+        $offered = fn (string $table, string $flag) => DB::table($table)->where('status', 'active')->when($this->onlineOnly, fn ($query) => $query->where($flag, true));
         if ($item['type'] === 'service') {
-            $service = DB::table('services')->where('status', 'active')->where('online_booking', true)->find($item['id']);
+            $service = $offered('services', 'online_booking')->find($item['id']);
             $visit = $base['visit'];
-            if (! $service || empty($visit['starts_at']) || empty($visit['staff_id'])) {
+            if (! $service || empty($visit['starts_at'])) {
                 return null;
             }
             $category = DB::table('service_categories')->find($service->category_id);
-            $staff = DB::table('staff')->find($visit['staff_id']);
-            $package = ! empty($visit['package_id']) ? DB::table('packages')->where('status', 'active')->where('online_sale', true)->where('service_id', $service->id)->find($visit['package_id']) : null;
+            $package = ! empty($visit['package_id']) ? $offered('packages', 'online_sale')->where('service_id', $service->id)->find($visit['package_id']) : null;
             if (! empty($visit['package_id']) && ! $package) {
                 return null;
             }
-            $when = CarbonImmutable::parse($visit['starts_at'])->format('D, M j · g:i A').' · '.($staff ? PractitionerName::display($staff) : 'Practitioner');
+            $when = CarbonImmutable::parse($visit['starts_at'])->format('D, M j · g:i A');
             $unit = (int) ($package?->price_cents ?? $service->price_cents);
 
             return ['quantity' => 1] + $base + [
                 'name' => $package ? $package->name : $service->name,
                 'detail' => ($package ? 'First of '.$package->sessions.' sessions: ' : '').$when,
-                'for' => 'For '.self::personLabel($visit['person']),
+                'for' => $this->visitFor($visit),
                 'unit_cents' => $unit, 'total_cents' => $unit,
                 'image' => BookingImagery::url(BookingImagery::forService($service->name, $category?->name, $service->image_path, $category?->image_path)),
             ];
         }
         if ($item['type'] === 'package') {
-            $package = DB::table('packages')->where('status', 'active')->where('online_sale', true)->find($item['id']);
+            $package = $offered('packages', 'online_sale')->find($item['id']);
             $service = $package ? DB::table('services')->where('status', 'active')->find($package->service_id) : null;
             if (! $service) {
                 return null;
@@ -277,7 +320,7 @@ class ShopCart
                 'image' => BookingImagery::url(BookingImagery::forService($service->name, null, $service->image_path))];
         }
         if ($item['type'] === 'product') {
-            $product = DB::table('products')->where('status', 'active')->where('online_sale', true)->find($item['id']);
+            $product = $offered('products', 'online_sale')->find($item['id']);
             if (! $product) {
                 return null;
             }
@@ -291,7 +334,7 @@ class ShopCart
         }
         $gift = $base['gift'];
         if (($gift['kind'] ?? '') === 'package') {
-            $package = DB::table('packages')->where('status', 'active')->where('online_sale', true)->find($gift['package_id'] ?? 0);
+            $package = $offered('packages', 'online_sale')->find($gift['package_id'] ?? 0);
             if (! $package) {
                 return null;
             }

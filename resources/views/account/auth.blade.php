@@ -90,5 +90,6 @@
             </div>
         </section>
     </main>
+    @include('partials.booking-footer')
 </body>
 </html>

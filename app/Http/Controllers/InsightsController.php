@@ -18,7 +18,7 @@ class InsightsController extends Controller
             $query = DB::table('appointments')->whereDate('appointments.starts_at', $today);
             $data['stats']['appointments'] = (clone $query)->whereNotIn('status', ['cancelled', 'no_show'])->count();
             $data['stats']['completed'] = (clone $query)->where('status', 'completed')->count();
-            $data['appointments'] = (clone $query)->join('clients', 'clients.id', '=', 'appointments.client_id')->join('services', 'services.id', '=', 'appointments.service_id')->join('staff', 'staff.id', '=', 'appointments.staff_id')->select('appointments.*', 'clients.name as client', 'services.name as service', 'staff.name as practitioner', 'staff.color')->orderBy('appointments.starts_at')->get();
+            $data['appointments'] = (clone $query)->join('clients', 'clients.id', '=', 'appointments.client_id')->join('services', 'services.id', '=', 'appointments.service_id')->leftJoin('staff', 'staff.id', '=', 'appointments.staff_id')->select('appointments.*', 'clients.name as client', 'services.name as service', 'staff.name as practitioner', 'staff.color')->orderBy('appointments.starts_at')->get();
             $data['team'] = DB::table('staff')->where('status', 'active')->orderBy('name')->get(['id', 'name', 'specialty', 'color', 'starts_at', 'ends_at', 'break_start', 'break_end', 'working_days'])
                 ->filter(fn (object $member): bool => in_array((string) $today->dayOfWeek, array_map('strval', (array) json_decode($member->working_days ?? '[]', true)), true))
                 ->map(fn (object $member): array => collect((array) $member)->except('working_days')->all())->values();
@@ -39,6 +39,7 @@ class InsightsController extends Controller
             $data['new_orders'] = DB::table('orders')->where('status', 'placed')->count();
             $data['unscheduled'] = DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.status', '!=', 'cancelled')->where('order_items.status', 'to_schedule')->count();
         }
+        if ($user->allowed('website_messages.view')) { $data['new_messages'] = DB::table('website_messages')->where('status', 'new')->count(); }
         if ($user->allowed('products.view')) { $data['low_stock'] = DB::table('products')->whereColumn('stock', '<=', 'reorder_level')->where('status', 'active')->limit(5)->get(['id', 'name', 'stock', 'reorder_level']); }
         if ($user->allowed('services.create') && $user->allowed('users.create')) {
             $data['setup'] = [
@@ -66,7 +67,7 @@ class InsightsController extends Controller
         }
         if ($user->allowed('appointments.view')) {
             $data['statuses'] = DB::table('appointments')->whereBetween('starts_at', [$from, $to])->selectRaw('status, COUNT(*) as count')->groupBy('status')->get();
-            $data['practitioners'] = DB::table('appointments')->join('staff', 'staff.id', '=', 'appointments.staff_id')->whereBetween('appointments.starts_at', [$from, $to])->selectRaw('staff.name, COUNT(*) as appointments, SUM(CASE WHEN appointments.status = \'completed\' THEN 1 ELSE 0 END) as completed')->groupBy('staff.id', 'staff.name')->get();
+            $data['practitioners'] = DB::table('appointments')->leftJoin('staff', 'staff.id', '=', 'appointments.staff_id')->whereBetween('appointments.starts_at', [$from, $to])->selectRaw('COALESCE(staff.name, \'Not assigned yet\') as name, COUNT(*) as appointments, SUM(CASE WHEN appointments.status = \'completed\' THEN 1 ELSE 0 END) as completed')->groupBy('staff.id', 'staff.name')->get();
             $data['services'] = DB::table('appointments')->join('services', 'services.id', '=', 'appointments.service_id')->whereBetween('appointments.starts_at', [$from, $to])->whereNotIn('appointments.status', ['cancelled', 'no_show'])->selectRaw('services.name, COUNT(*) as appointments')->groupBy('services.id', 'services.name')->orderByDesc('appointments')->get();
         }
         if ($user->allowed('packages.view')) { $data['package_redemptions'] = DB::table('package_redemptions')->whereBetween('created_at', [$from, $to])->count(); }

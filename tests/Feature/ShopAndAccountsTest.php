@@ -54,7 +54,7 @@ class ShopAndAccountsTest extends TestCase
     private function bookVisit(array $extra = []): \Illuminate\Testing\TestResponse
     {
         return $this->post(self::SHOP.'/cart', $extra + [
-            'type' => 'service', 'service_id' => 1, 'staff_id' => 1, 'starts_at' => '2026-10-31T16:00', 'for' => 'me',
+            'type' => 'service', 'service_id' => 1, 'starts_at' => '2026-10-31T16:00', 'for' => 'me',
             'name' => 'Sara Client', 'email' => 'sara@example.test', 'phone' => '4165550199', 'acknowledged' => 1,
         ]);
     }
@@ -74,7 +74,7 @@ class ShopAndAccountsTest extends TestCase
 
     public function test_client_shops_signs_up_with_an_email_code_orders_books_and_cancels(): void
     {
-        $this->get(self::SHOP)->assertOk()->assertSee('Add to cart')->assertSee('Who is this visit for?');
+        $this->get(self::SHOP)->assertOk()->assertSee('Add to cart')->assertSee('For me')->assertSee('Someone else');
         [$orderId, $account] = $this->placeOrder();
 
         $this->assertNotNull($account->fresh()->email_verified_at);
@@ -89,36 +89,39 @@ class ShopAndAccountsTest extends TestCase
         $this->assertSame('pending', DB::table('gift_cards')->value('status'));
         $item = DB::table('order_items')->where('order_id', $orderId)->where('item_type', 'service')->first();
         $visit = DB::table('appointments')->find($item->appointment_id);
-        $this->assertSame([$order->client_id, 'confirmed', '2026-10-31 16:00:00', 1], [$visit->client_id, $visit->status, $visit->starts_at, $visit->staff_id], 'The time chosen on the booking page is booked with the order.');
+        $this->assertSame([$order->client_id, 'confirmed', '2026-10-31 16:00:00', null], [$visit->client_id, $visit->status, $visit->starts_at, $visit->staff_id], 'The time chosen on the booking page is booked with the order; the practitioner is chosen at check-in.');
         $this->get('/account/orders/'.$orderId)->assertOk()->assertSee($order->number)->assertSee('Booked')->assertDontSee('Choose a time');
         $this->get(self::SHOP.'/cart')->assertOk()->assertSee('Your cart is empty');
         $this->get('/account/bookings?view=calendar&month=2026-10')->assertOk()->assertSee($service->name);
 
         $clientPackage = DB::table('client_packages')->where('client_id', $order->client_id)->first();
-        $this->post('/account/schedule', ['client_package_id' => $clientPackage->id, 'staff_id' => 1, 'starts_at' => '2026-11-02T11:00'])->assertRedirect('/account/bookings');
+        $this->post('/account/schedule', ['client_package_id' => $clientPackage->id, 'starts_at' => '2026-11-02T11:00'])->assertRedirect('/account/bookings');
         $this->get('/account/bookings')->assertSee('Session 1 of '.$package->sessions);
 
         $this->post('/account/bookings/'.$visit->id.'/cancel')->assertRedirect();
         $this->assertSame('cancelled', DB::table('appointments')->where('id', $visit->id)->value('status'));
         $this->assertSame(['to_schedule', null], array_values((array) DB::table('order_items')->where('id', $item->id)->first(['status', 'appointment_id'])));
-        $this->getJson('/account/slots?order_item_id='.$item->id.'&staff_id=1&date=2026-10-31')->assertOk()->assertJsonFragment(['date' => '2026-10-31']);
+        $this->getJson('/account/slots?order_item_id='.$item->id.'&date=2026-10-31')->assertOk()->assertJsonFragment(['date' => '2026-10-31']);
         $this->get('/account/orders/'.$orderId)->assertSee('Choose a time');
-        $this->post('/account/schedule', ['order_item_id' => $item->id, 'staff_id' => 1, 'starts_at' => '2026-10-30T10:00'])->assertSessionHasErrors('starts_at');
-        $this->post('/account/schedule', ['order_item_id' => $item->id, 'staff_id' => 1, 'starts_at' => '2026-10-31T16:00'])->assertRedirect('/account/bookings');
+        $this->post('/account/schedule', ['order_item_id' => $item->id, 'starts_at' => '2026-10-30T10:00'])->assertSessionHasErrors('starts_at');
+        $this->post('/account/schedule', ['order_item_id' => $item->id, 'starts_at' => '2026-10-31T16:00'])->assertRedirect('/account/bookings');
         $this->assertSame('scheduled', DB::table('order_items')->where('id', $item->id)->value('status'));
     }
 
     public function test_a_treatment_needs_a_time_and_can_be_booked_for_someone_else(): void
     {
-        $this->post(self::SHOP.'/cart', ['type' => 'service', 'id' => 1])->assertSessionHasErrors(['staff_id', 'starts_at', 'for']);
+        $this->post(self::SHOP.'/cart', ['type' => 'service', 'id' => 1])->assertSessionHasErrors(['starts_at', 'for'])->assertSessionDoesntHaveErrors('staff_id');
         $this->bookVisit(['starts_at' => '2026-10-30T10:00'])->assertSessionHasErrors('starts_at');
         $this->assertSame(0, app(\App\Services\ShopCart::class)->count(1));
         $account = $this->signUp();
 
         $this->bookVisit(['for' => 'other', 'name' => 'Omar Guest', 'email' => '', 'phone' => '4165550142'])->assertRedirect(self::SHOP.'/cart');
         $this->bookVisit(['for' => 'me', 'name' => '', 'phone' => ''])->assertSessionHasErrors('starts_at');
-        $this->assertNotContains('16:00', collect($this->getJson(self::SHOP.'/slots?service_id=1&staff_id=1&date=2026-10-31')->assertOk()->json('days.0.slots'))->all(), 'A time already in the cart is not offered again.');
-        $this->bookVisit(['for' => 'me', 'staff_id' => 2, 'name' => '', 'phone' => ''])->assertRedirect(self::SHOP.'/cart');
+        $this->assertNotContains('16:00', collect($this->getJson(self::SHOP.'/slots?service_id=1&date=2026-10-31')->assertOk()->json('days.0.slots'))->all(), 'The treatment’s one place at that time is already in the cart.');
+        DB::table('services')->where('id', 1)->update(['capacity' => 2]);
+        $this->assertContains('16:00', collect($this->getJson(self::SHOP.'/slots?service_id=1&date=2026-10-31')->assertOk()->json('days.0.slots'))->all(), 'Two clients can have it at once now.');
+        $this->bookVisit(['for' => 'other', 'name' => 'Omar Guest', 'email' => '', 'phone' => '4165550142'])->assertSessionHasErrors('starts_at');
+        $this->bookVisit(['for' => 'me', 'name' => '', 'phone' => ''])->assertRedirect(self::SHOP.'/cart');
         $this->get(self::SHOP.'/cart')->assertSee('For Omar Guest')->assertSee('For you')->assertSee('Sat, Oct 31 · 4:00 PM');
         $this->get(self::SHOP)->assertSee('Omar Guest');
 
@@ -126,7 +129,7 @@ class ShopAndAccountsTest extends TestCase
         $own = DB::table('clients')->where('email', 'sara@example.test')->value('id');
         $omar = DB::table('clients')->where('name', 'Omar Guest')->first();
         $this->assertSame([$account->id, '4165550142', null], [(int) $omar->customer_account_id, $omar->phone, $omar->email]);
-        $this->assertEqualsCanonicalizing([[$own, 2], [$omar->id, 1]], DB::table('appointments')->where('starts_at', '2026-10-31 16:00:00')->where('status', 'confirmed')->get(['client_id', 'staff_id'])->map(fn ($v): array => [(int) $v->client_id, (int) $v->staff_id])->all());
+        $this->assertEqualsCanonicalizing([[$own, 0], [$omar->id, 0]], DB::table('appointments')->where('starts_at', '2026-10-31 16:00:00')->where('status', 'confirmed')->get(['client_id', 'staff_id'])->map(fn ($v): array => [(int) $v->client_id, (int) $v->staff_id])->all());
         $this->get('/account/bookings')->assertSee('For Omar Guest');
         $this->put('/account/profile', ['name' => 'Sara Renamed', 'phone' => '4165550111'])->assertRedirect();
         $this->assertSame(['Sara Renamed', 'Omar Guest'], [DB::table('clients')->where('id', $own)->value('name'), DB::table('clients')->where('id', $omar->id)->value('name')], 'Saving my details never changes the people I booked for.');
@@ -148,7 +151,8 @@ class ShopAndAccountsTest extends TestCase
         $sara = $this->signUp();
         $this->bookVisit(['for' => 'other', 'name' => 'Omar Guest', 'email' => '', 'phone' => '416-555-0142'])->assertRedirect();
         $this->bookVisit(['for' => 'other', 'name' => 'Lina Friend', 'email' => 'Lina@Example.test', 'phone' => '4165550177', 'starts_at' => '2026-11-02T16:00'])->assertRedirect();
-        $this->bookVisit(['for' => 'me', 'staff_id' => 2, 'name' => '', 'phone' => ''])->assertRedirect();
+        DB::table('services')->where('id', 1)->update(['capacity' => 2]);
+        $this->bookVisit(['for' => 'me', 'name' => '', 'phone' => ''])->assertRedirect();
         $this->post(self::SHOP.'/checkout', ['agree' => 1])->assertRedirect();
         $orderId = (int) DB::table('orders')->value('id');
         $own = (int) DB::table('clients')->where('email', 'sara@example.test')->value('id');
@@ -284,9 +288,9 @@ class ShopAndAccountsTest extends TestCase
         $this->signUp('someone@example.test');
         $this->get('/account/orders/'.$orderId)->assertNotFound();
         $item = DB::table('order_items')->where('order_id', $orderId)->where('item_type', 'service')->value('id');
-        $this->post('/account/schedule', ['order_item_id' => $item, 'staff_id' => 1, 'starts_at' => '2026-11-02T16:00'])->assertSessionHasErrors('order_item_id');
+        $this->post('/account/schedule', ['order_item_id' => $item, 'starts_at' => '2026-11-02T16:00'])->assertSessionHasErrors('order_item_id');
         $this->assertSame('scheduled', DB::table('order_items')->where('id', $item)->value('status'));
-        $this->get('/account/slots?order_item_id='.$item.'&staff_id=1&date=2026-10-31')->assertNotFound();
+        $this->get('/account/slots?order_item_id='.$item.'&date=2026-10-31')->assertNotFound();
     }
 
     public function test_front_desk_invoices_an_order_and_a_paid_gift_card_pays_another_invoice(): void

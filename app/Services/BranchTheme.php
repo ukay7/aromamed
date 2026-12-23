@@ -12,7 +12,18 @@ class BranchTheme
     public function current(): array
     {
         $context = app(BranchContext::class);
-        $settings = $context->branchId && ! $context->aggregate ? BranchDB::table('settings')->whereIn('key', ['theme_key','theme_primary','theme_sidebar','theme_background'])->pluck('value','key')->all() : [];
+
+        return $this->forBranch($context->branchId && ! $context->aggregate ? (int) $context->branchId : null);
+    }
+
+    /**
+     * The colors one branch picked, or Aroma pink when it has not picked any or no branch is given.
+     *
+     * @return array{key: string, primary: string, sidebar: string, background: string}
+     */
+    public function forBranch(?int $branchId): array
+    {
+        $settings = $branchId ? \Illuminate\Support\Facades\DB::table('settings')->where('branch_id', $branchId)->whereIn('key', ['theme_key','theme_primary','theme_sidebar','theme_background'])->pluck('value','key')->all() : [];
         $key = $settings['theme_key'] ?? self::DEFAULT;
         $palette = config('clinic_themes.'.$key, config('clinic_themes.'.self::DEFAULT));
         if ($key === 'custom') {

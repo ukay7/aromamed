@@ -25,7 +25,7 @@ class BranchProvisioner
         $ownerRole = DB::table('roles')->insertGetId(['branch_id'=>$branchId,'name'=>'Branch Administrator','description'=>'Manage this branch only','is_owner'=>true,'created_at'=>now(),'updated_at'=>now()]);
         $starterScopes = [
             'Manager'=>DB::table('permissions')->where('module','!=','access')->distinct()->pluck('module')->all(),
-            'Receptionist'=>['dashboard','appointments','blocked_times','waitlist','follow_ups','clients','services','staff','packages','invoices','orders','gift_cards','tasks','form_templates'],
+            'Receptionist'=>['dashboard','appointments','blocked_times','waitlist','website_messages','follow_ups','clients','services','staff','packages','invoices','orders','gift_cards','tasks','form_templates'],
             'Doctor'=>['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
             'Practitioner'=>['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
             'Accountant'=>['dashboard','invoices','orders','gift_cards','reports','clients'],
@@ -49,5 +49,6 @@ class BranchProvisioner
         foreach (['reports'=>['Reports & insights','Business','chart-bar'],'settings'=>['Branch settings','Manage','cog']] as $key=>[$label,$group,$icon]) { DB::table('menu_items')->insert(['branch_id'=>$branchId,'label'=>$label,'module'=>$key,'parent_id'=>$parents[$group],'icon'=>$icon,'sort_order'=>200,'created_at'=>now(),'updated_at'=>now()]); }
         DB::table('payment_methods')->insert(['branch_id'=>$branchId,'name'=>'Cash','active'=>true,'created_at'=>now(),'updated_at'=>now()]);
         DB::table('payment_methods')->insert(['branch_id'=>$branchId,'name'=>'Gift card','active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        SiteContent::seedFaqs($branchId);
     }
 }

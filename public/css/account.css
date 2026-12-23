@@ -4,7 +4,6 @@
 .mast-icon:hover { border-color: var(--brand-line); color: var(--brand); }
 .mast-icon .icon { width: 19px; height: 19px; }
 .mast-icon b { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--brand); color: #fff; font-size: .72rem; line-height: 20px; text-align: center; }
-@media (max-width: 640px) { .mast-hide { display: none !important; } }
 
 .shop-page, .acct-page { padding: 34px 0 80px; }
 .shop-head, .acct-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-end; margin-bottom: 26px; }
@@ -64,7 +63,8 @@
 .chip-row button:hover { border-color: var(--brand); color: var(--brand); }
 
 /* Account sign-in */
-.auth { display: grid; grid-template-columns: 1fr 1fr; min-height: calc(100vh - 80px); }
+/* With the website's header (140px) it fills the first screen. The footer comes under it. */
+.auth { display: grid; grid-template-columns: 1fr 1fr; min-height: calc(100dvh - 140px); }
 .auth-art { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 48px; background: radial-gradient(120% 90% at 30% 10%, #c0469e, #7a2263 55%, #3f1736); color: #fff; overflow: hidden; }
 .auth-art img { position: absolute; right: -40px; top: 40px; width: 62%; opacity: .2; filter: brightness(0) invert(1); }
 .auth-art h2 { position: relative; margin: 0 0 10px; font: 600 2.6rem/1.05 var(--serif); }
@@ -76,7 +76,7 @@
 .auth-switch { margin-top: 18px; text-align: center; color: var(--muted); font-size: .92rem; }
 .auth-switch a { color: var(--brand); font-weight: 700; }
 .code-input { font-size: 1.6rem !important; letter-spacing: .5em; text-align: center; font-weight: 800 !important; }
-@media (max-width: 860px) { .auth { grid-template-columns: 1fr; } .auth-art { min-height: 200px; padding: 28px; } .auth-art h2 { font-size: 2rem; } }
+@media (max-width: 860px) { .auth { grid-template-columns: 1fr; min-height: 0; } .auth-art { min-height: 200px; padding: 28px; } .auth-art h2 { font-size: 2rem; } }
 
 /* Account pages */
 .acct { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; align-items: start; }

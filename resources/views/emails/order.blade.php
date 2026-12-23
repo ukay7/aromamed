@@ -7,6 +7,9 @@
     @foreach ($items as $item)
         <tr><td style="padding:8px 0;border-bottom:1px solid #f0e2eb;">{{ $item->description }}@if ($item->quantity > 1) × {{ $item->quantity }}@endif</td><td align="right" style="padding:8px 0;border-bottom:1px solid #f0e2eb;">{{ $money($item->total_cents) }}</td></tr>
     @endforeach
+    @if (($order->discount_cents ?? 0) > 0)
+        <tr><td style="padding:8px 0;">{{ \App\Services\OrderService::discountLabel($order->discount_percent) }}</td><td align="right" style="padding:8px 0;">−{{ $money($order->discount_cents) }}</td></tr>
+    @endif
     <tr><td style="padding:8px 0;">Tax</td><td align="right" style="padding:8px 0;">{{ $money($order->tax_cents) }}</td></tr>
     <tr><td style="padding:8px 0;font-weight:bold;">Total</td><td align="right" style="padding:8px 0;font-weight:bold;">{{ $money($order->total_cents) }}</td></tr>
 </table>

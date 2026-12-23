@@ -8,6 +8,10 @@ use Illuminate\Validation\ValidationException;
 
 class AppointmentService
 {
+    /**
+     * Books or changes a visit. The practitioner may be left out: the client is booked for the treatment,
+     * and the practitioner is chosen at check-in. A treatment takes as many clients at once as its places.
+     */
     public function save(array $data, ?int $id = null): int
     {
         return DB::transaction(function () use ($data, $id): int {
@@ -16,9 +20,10 @@ class AppointmentService
             if ($existing && in_array($existing->status, ['completed', 'cancelled', 'no_show'], true)) {
                 throw ValidationException::withMessages(['status' => 'Closed appointments are preserved. Create a new booking to reschedule.']);
             }
-            $staff = DB::table('staff')->lockForUpdate()->find($data['staff_id']);
+            $data['staff_id'] = ! empty($data['staff_id']) ? (int) $data['staff_id'] : null;
+            $service = DB::table('services')->lockForUpdate()->find($data['service_id']);
+            $staff = $data['staff_id'] ? DB::table('staff')->lockForUpdate()->find($data['staff_id']) : null;
             $client = DB::table('clients')->lockForUpdate()->find($data['client_id']);
-            $service = DB::table('services')->find($data['service_id']);
             if ($existing && ($existing->client_id !== (int) $data['client_id'] || $existing->service_id !== (int) $data['service_id']) && (DB::table('invoices')->where('appointment_id', $id)->exists() || DB::table('treatment_records')->where('appointment_id', $id)->exists() || DB::table('consents')->where('appointment_id', $id)->exists())) {
                 throw ValidationException::withMessages(['client_id' => 'This visit already has linked clinical or financial records. Its client and service cannot be changed.']);
             }
@@ -36,24 +41,39 @@ class AppointmentService
                     throw ValidationException::withMessages(['waitlist_id' => 'Choose a waiting entry matching this client and service.']);
                 }
             }
-            $unchanged = $existing && $existing->staff_id === $staff->id && $existing->service_id === $service->id && (int) $existing->duration === (int) $data['duration'] && (int) $existing->buffer === (int) $data['buffer'] && CarbonImmutable::parse($existing->starts_at)->equalTo(CarbonImmutable::parse($data['starts_at']));
-            if (($staff->status !== 'active' && ! $unchanged) || $client->status !== 'active' || $service->status !== 'active') {
+            $sameSlot = $existing && $existing->service_id === $service->id && (int) $existing->duration === (int) $data['duration'] && (int) $existing->buffer === (int) $data['buffer'] && CarbonImmutable::parse($existing->starts_at)->equalTo(CarbonImmutable::parse($data['starts_at']));
+            $unchanged = $sameSlot && $existing->staff_id === $data['staff_id'];
+            if (($staff && $staff->status !== 'active' && ! $unchanged) || $client->status !== 'active' || $service->status !== 'active') {
                 throw ValidationException::withMessages(['service_id' => 'Choose an active client, practitioner and service.']);
             }
-            if (! $unchanged && ! DB::table('service_staff')->where('staff_id', $staff->id)->where('service_id', $service->id)->exists()) {
+            if (in_array($data['status'], ['checked_in', 'completed'], true) && ! $staff) {
+                throw ValidationException::withMessages(['staff_id' => 'Choose who does this treatment before checking the client in.']);
+            }
+            if ($staff && ! $unchanged && ! DB::table('service_staff')->where('staff_id', $staff->id)->where('service_id', $service->id)->exists()) {
                 throw ValidationException::withMessages(['staff_id' => 'This practitioner is not assigned to the selected service.']);
             }
             $start = CarbonImmutable::parse($data['starts_at']);
             $end = $start->addMinutes((int) $data['duration']);
             $occupied = $end->addMinutes((int) $data['buffer']);
-            $closing = $start->setTimeFromTimeString($staff->ends_at);
-            $opening = $start->setTimeFromTimeString($staff->starts_at);
             $activeBooking = ! in_array($data['status'], ['cancelled', 'no_show'], true);
-            if ($activeBooking && ! $unchanged && (! in_array((string) $start->dayOfWeek, array_map('strval', json_decode($staff->working_days, true)), true) || $start < $opening || $occupied > $closing)) {
-                throw ValidationException::withMessages(['starts_at' => 'The appointment and buffer must fit the practitioner’s working days and hours.']);
+            if ($staff && $activeBooking && ! $unchanged) {
+                $closing = $start->setTimeFromTimeString($staff->ends_at);
+                $opening = $start->setTimeFromTimeString($staff->starts_at);
+                if (! in_array((string) $start->dayOfWeek, array_map('strval', json_decode($staff->working_days, true)), true) || $start < $opening || $occupied > $closing) {
+                    throw ValidationException::withMessages(['staff_id' => PractitionerName::display($staff).' does not work at this time. Choose someone else, or leave it for check-in.']);
+                }
+                if ($staff->break_start && $staff->break_end && $start < $start->setTimeFromTimeString($staff->break_end) && $occupied > $start->setTimeFromTimeString($staff->break_start)) {
+                    throw ValidationException::withMessages(['staff_id' => 'This visit overlaps '.PractitionerName::display($staff).'’s break. Choose someone else, or leave it for check-in.']);
+                }
             }
-            if ($activeBooking && ! $unchanged && $staff->break_start && $staff->break_end && $start < $start->setTimeFromTimeString($staff->break_end) && $occupied > $start->setTimeFromTimeString($staff->break_start)) {
-                throw ValidationException::withMessages(['starts_at' => 'This slot overlaps the practitioner’s break.']);
+            if ($activeBooking && ! $sameSlot) {
+                $sameTreatment = DB::table('appointments')->where('service_id', $service->id)->whereNotIn('status', ['cancelled', 'no_show'])->when($id, fn ($q) => $q->where('id', '!=', $id))
+                    ->where('starts_at', '<', $occupied)->where('occupied_until', '>', $start)->lockForUpdate()->get(['starts_at', 'occupied_until'])
+                    ->map(fn (object $visit): array => [(string) $visit->starts_at, (string) $visit->occupied_until])->all();
+                $places = max(1, (int) $service->capacity);
+                if (BookingAvailability::peak($sameTreatment, $start, $occupied) >= $places) {
+                    throw ValidationException::withMessages(['starts_at' => $service->name.' is full at this time ('.$places.' '.($places === 1 ? 'client' : 'clients').' at once). Choose another time.']);
+                }
             }
             $resourceIds = array_filter([$data['room_id'] ?? null, $data['device_id'] ?? null]);
             foreach (DB::table('resources')->whereIn('id', $resourceIds)->orderBy('id')->lockForUpdate()->get() as $resource) {
@@ -64,10 +84,14 @@ class AppointmentService
             }
             if ($activeBooking) {
                 $conflict = DB::table('appointments')->whereNotIn('status', ['cancelled', 'no_show'])->when($id, fn ($q) => $q->where('id', '!=', $id))->where('starts_at', '<', $occupied)->where('occupied_until', '>', $start)->where(function ($q) use ($data, $resourceIds): void {
-                    $q->where('staff_id', $data['staff_id'])->orWhere('client_id', $data['client_id']);
+                    $q->where('client_id', $data['client_id']);
+                    if ($data['staff_id']) { $q->orWhere('staff_id', $data['staff_id']); }
                     if ($resourceIds) { $q->orWhereIn('room_id', $resourceIds)->orWhereIn('device_id', $resourceIds); }
-                })->lockForUpdate()->value('id');
-                $blocked = DB::table('blocked_times')->where('staff_id', $staff->id)->where('starts_at', '<', $occupied)->where('ends_at', '>', $start)->lockForUpdate()->value('id');
+                })->lockForUpdate()->first(['staff_id', 'client_id']);
+                $blocked = $staff ? DB::table('blocked_times')->where('staff_id', $staff->id)->where('starts_at', '<', $occupied)->where('ends_at', '>', $start)->lockForUpdate()->value('id') : null;
+                if ($conflict && $staff && (int) $conflict->staff_id === $staff->id && (int) $conflict->client_id !== (int) $data['client_id']) {
+                    throw ValidationException::withMessages(['staff_id' => PractitionerName::display($staff).' is with another client at this time. Choose someone else, or leave it for check-in.']);
+                }
                 if ($conflict || $blocked) {
                     throw ValidationException::withMessages(['starts_at' => 'This slot conflicts with a client, practitioner, room, device or blocked time. Choose another time.']);
                 }

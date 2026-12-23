@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Services\BranchDB as DB;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Storage;
 
 class ModuleController extends Controller
@@ -23,7 +24,7 @@ class ModuleController extends Controller
     {
         $this->access->authorize($request->user(), 'appointments');
         return response()->json([
-            'services' => DB::table('services')->where('status', 'active')->get(['id', 'name', 'duration', 'buffer', 'price_cents', 'required_room_id', 'required_device_id']),
+            'services' => DB::table('services')->where('status', 'active')->get(['id', 'name', 'duration', 'buffer', 'price_cents', 'required_room_id', 'required_device_id', 'capacity']),
             'staff' => DB::table('staff')->where('status', 'active')->get(['id', 'name', 'color']),
             'resources' => DB::table('resources')->where('status', 'active')->get(['id', 'name', 'type']),
             'assignments' => DB::table('service_staff')->get(),
@@ -32,14 +33,15 @@ class ModuleController extends Controller
     }
 
     /**
-     * Free start times for the staff booking form, a week from the given day. The visit's own length is used,
-     * the visit being moved is left out, and the client's other visits and the chosen room or device count as busy.
+     * Free start times for the staff booking form, a week from the given day, at the times the treatment runs.
+     * The visit's own length is used, the visit being moved is left out, and the client's other visits and the
+     * chosen room or device count as busy. Each time lists the practitioners free for the whole visit.
      */
     public function bookingSlots(Request $request, BookingAvailability $availability): JsonResponse
     {
         $this->access->authorize($request->user(), 'appointments');
         $data = $request->validate([
-            'service_id' => 'required|integer', 'staff_id' => 'required|integer', 'from' => 'required|date_format:Y-m-d',
+            'service_id' => 'required|integer', 'from' => 'required|date_format:Y-m-d',
             'duration' => 'nullable|integer|min:5|max:480', 'buffer' => 'nullable|integer|min:0|max:120', 'ignore' => 'nullable|integer',
             'client_id' => 'nullable|integer', 'room_id' => 'nullable|integer', 'device_id' => 'nullable|integer',
         ]);
@@ -47,19 +49,32 @@ class ModuleController extends Controller
             'minutes' => isset($data['duration']) ? (int) $data['duration'] + (int) ($data['buffer'] ?? 0) : null,
             'ignore' => isset($data['ignore']) ? (int) $data['ignore'] : null, 'client' => isset($data['client_id']) ? (int) $data['client_id'] : null,
             'resources' => array_map('intval', array_filter([$data['room_id'] ?? null, $data['device_id'] ?? null])),
-        ]) + ['notice' => false];
+        ]) + ['notice' => false, 'team' => true];
 
-        return response()->json(['days' => $availability->week((int) $data['service_id'], (int) $data['staff_id'], CarbonImmutable::parse($data['from'])->startOfDay(), false, $options)]);
+        return response()->json(['days' => $availability->week((int) $data['service_id'], CarbonImmutable::parse($data['from'])->startOfDay(), false, $options)]);
+    }
+
+    /** Who does a visit's treatment, and who of them is free for all of it, to choose at check-in. */
+    public function visitPractitioners(Request $request, BookingAvailability $availability, int $id): JsonResponse
+    {
+        $this->access->authorize($request->user(), 'appointments');
+        $visit = DB::table('appointments')->find($id);
+        abort_unless($visit, 404);
+
+        return response()->json(['practitioners' => $availability->practitionersFor((int) $visit->service_id, CarbonImmutable::parse($visit->starts_at), CarbonImmutable::parse($visit->occupied_until), $id)]);
     }
 
     public function index(Request $request, string $module): JsonResponse
     {
         $definition = $this->access->authorize($request->user(), $module);
-        $request->validate(['from'=>'nullable|date','to'=>'nullable|date|after:from','staff_id'=>'nullable|integer','per_page'=>'nullable|integer|min:1|max:500']);
+        $request->validate(['from'=>'nullable|date','to'=>'nullable|date|after:from','staff_id'=>['nullable','regex:/^(\d+|none)$/'],'per_page'=>'nullable|integer|min:1|max:500','order'=>'nullable|in:asc,desc']);
         $query = DB::table($module);
         if ($search = $request->string('search')->trim()->value()) {
             $fields = array_keys(array_filter($definition['fields'], fn ($f) => in_array($f['type'], ['text', 'email', 'textarea', 'select'], true)));
-            if ($fields) { $query->where(function ($q) use ($fields, $search): void { foreach ($fields as $field) { $q->orWhere($field, 'like', '%'.$search.'%'); } }); }
+            if ($fields) { $query->where(function ($q) use ($fields, $search, $module): void {
+                foreach ($fields as $field) { $q->orWhere($field, 'like', '%'.$search.'%'); }
+                if ($module === 'appointments') { $this->matchVisit($q, $search); }
+            }); }
             if ($module === 'invoices') {
                 $query->where(function ($q) use ($search): void {
                     $q->where('number', 'like', '%'.$search.'%')->orWhereIn('client_id', DB::table('clients')->where('name', 'like', '%'.$search.'%')->select('id'));
@@ -69,10 +84,16 @@ class ModuleController extends Controller
         if ($module === 'appointments') {
             if ($request->filled('from')) { $query->where('starts_at', '>=', $request->date('from')); }
             if ($request->filled('to')) { $query->where('starts_at', '<', $request->date('to')); }
-            if ($request->filled('staff_id')) { $query->where('staff_id', (int) $request->input('staff_id')); }
+            if ($request->filled('staff_id')) { $request->input('staff_id') === 'none' ? $query->whereNull('staff_id') : $query->where('staff_id', (int) $request->input('staff_id')); }
             if ($request->filled('status')) { $query->where('status', $request->input('status')); }
         }
-        $page = $query->orderByDesc('id')->paginate(min(500, max(1, $request->integer('per_page', 20))));
+        $byTime = $module === 'appointments' ? $request->input('order') : null;
+        $ordered = match (true) {
+            $module === 'website_faqs' => $query->orderBy('sort_order')->orderBy('id'),
+            $byTime !== null => $query->orderBy('starts_at', $byTime)->orderBy('id', $byTime),
+            default => $query->orderByDesc('id'),
+        };
+        $page = $ordered->paginate(min(500, max(1, $request->integer('per_page', 20))));
         $labels = [];
         $organization = null;
         $manageable = $module === 'users' ? $this->manageableRoles($request->user()) : [];
@@ -92,8 +113,12 @@ class ModuleController extends Controller
                 $row['organization_id_label']=$organization ??= \Illuminate\Support\Facades\DB::table('organizations')->where('id',$row['organization_id'])->value('name');
             }
             foreach ($labels as $key => $mapping) { $row[$key.'_label'] = $mapping[$row[$key] ?? ''] ?? '—'; }
+            if ($module === 'appointments' && ! $row['staff_id']) { $row['staff_id_label'] = 'At check-in'; }
             if ($module === 'staff') { $row['working_days'] = json_decode($row['working_days'], true); }
+            if ($module === 'website_messages') { $row['created_at_label'] = CarbonImmutable::parse($row['created_at'])->format('M j, Y · g:i A'); }
             if ($module === 'services') {
+                $row['hours'] = json_encode(DB::table('service_hours')->where('service_id', $row['id'])->orderBy('weekday')->orderBy('starts_at')->get(['weekday', 'starts_at', 'ends_at'])
+                    ->map(fn (object $hour): array => ['day' => (int) $hour->weekday, 'from' => substr($hour->starts_at, 0, 5), 'to' => substr($hour->ends_at, 0, 5)])->all());
                 $row['done_by'] = DB::table('service_staff')->join('staff', 'staff.id', '=', 'service_staff.staff_id')->where('service_staff.service_id', $row['id'])->where('staff.status', 'active')->orderBy('staff.name')->pluck('staff.name');
             }
             if ($module === 'invoices') {
@@ -105,6 +130,17 @@ class ModuleController extends Controller
         });
         $unlinked = $module === 'users' ? ['unlinked' => DB::table('staff')->whereNull('user_id')->where('status', 'active')->orderBy('name')->pluck('name')] : [];
         return response()->json($unlinked + ['rows' => $rows, 'total' => $page->total(), 'page' => $page->currentPage(), 'last_page' => $page->lastPage()]);
+    }
+
+    /** Lets the appointments table find a visit by its client's name or phone, its treatment or its visit number (AM-000012). */
+    private function matchVisit(Builder $query, string $search): void
+    {
+        $like = '%'.$search.'%';
+        $query->orWhereIn('client_id', DB::table('clients')->where(fn (Builder $client) => $client->where('name', 'like', $like)->orWhere('phone', 'like', $like))->select('id'))
+            ->orWhereIn('service_id', DB::table('services')->where('name', 'like', $like)->select('id'));
+        if (preg_match('/^am-?0*(\d+)$/i', $search, $number)) {
+            $query->orWhere('id', (int) $number[1]);
+        }
     }
 
     public function save(ModuleRequest $request, string $module, ?int $id = null): JsonResponse

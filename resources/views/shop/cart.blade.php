@@ -121,6 +121,7 @@
             </aside>
         </div>
     </main>
+    @include('partials.booking-footer')
     @include('shop.gift-dialog')
 </body>
 </html>

@@ -210,28 +210,29 @@ class BookingProfilesTest extends TestCase
         $service = $this->postJson('/api/modules/services', ['name' => 'Ear Cleaning', 'category_id' => $category, 'duration' => 30, 'buffer' => 10, 'price_cents' => 70, 'online_booking' => true, 'status' => 'active'])->assertOk()->json('id');
         $slug = DB::table('branches')->where('id', 1)->value('slug');
         $this->get("/book/{$slug}")->assertOk()->assertDontSee('Ear Cleaning');
-        $this->get('/book')->assertOk()->assertDontSee('Ear Cleaning');
+        $this->get('/treatments')->assertOk()->assertDontSee('Ear Cleaning');
 
         $id = $this->saveUser();
         $profile = $this->profile();
         $staff = $this->putJson("/api/booking-profiles/{$id}", ['category_ids' => [...$profile['category_ids'], $category], 'service_ids' => [...$profile['service_ids'], $service]] + $profile)->assertOk()->json('id');
         $this->get("/book/{$slug}")->assertOk()->assertSee('Ear Cleaning');
-        $this->get('/book')->assertOk()->assertSee('Ear Cleaning');
+        $this->get('/treatments')->assertOk()->assertSee('Ear Cleaning');
 
         DB::table('staff')->where('id', $staff)->update(['status' => 'inactive']);
         $this->get("/book/{$slug}")->assertOk()->assertDontSee('Ear Cleaning');
     }
 
-    public function test_clients_see_a_doctor_as_dr_once_and_others_by_name(): void
+    public function test_a_doctor_shows_as_dr_once_and_others_by_name_and_clients_do_not_choose_one(): void
     {
         $profile = $this->profile();
         $staff = $this->putJson("/api/booking-profiles/{$this->saveUser()}", $profile)->assertOk()->json('id');
         $slug = DB::table('branches')->where('id', 1)->value('slug');
-        $this->get("/book/{$slug}")->assertOk()->assertSee('Dr. Hira')->assertSee('Emma Wilson')->assertDontSee('Dr. Emma');
+        $this->get("/book/{$slug}")->assertOk()->assertDontSee('Dr. Hira')->assertDontSee('Emma Wilson')->assertSee('Your practitioner is chosen when you check in.');
         $this->assertSame('Dr. Hira', \App\Services\PractitionerName::displayById($staff));
+        $this->assertSame('Emma Wilson', \App\Services\PractitionerName::displayById(1));
 
         DB::table('staff')->where('id', $staff)->update(['name' => 'Dr. Hira']);
-        $this->get("/book/{$slug}")->assertOk()->assertSee('Dr. Hira')->assertDontSee('Dr. Dr.');
+        $this->assertSame('Dr. Hira', \App\Services\PractitionerName::displayById($staff));
         DB::table('staff')->where('id', $staff)->update(['name' => 'Drew Hira']);
         $this->assertSame('Dr. Drew Hira', \App\Services\PractitionerName::displayById($staff));
     }

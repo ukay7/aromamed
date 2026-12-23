@@ -23,6 +23,7 @@ class BookingDocuments
         $branch = \Illuminate\Support\Facades\DB::table('branches')->find(app(BranchContext::class)->branchId);
 
         $brand = ClinicBrand::card($branch?->id);
+        $theme = app(BranchTheme::class)->forBranch($branch?->id);
 
         return [
             'name' => $brand['name'], 'branch' => $branch?->name, 'location' => $settings['location'] ?? $branch?->location,
@@ -30,6 +31,7 @@ class BookingDocuments
             'timezone' => $settings['timezone'] ?? config('app.timezone'), 'tax_percent' => (float) ($settings['tax_percent'] ?? 0),
             'legal_name' => $brand['legal_name'], 'tagline' => $brand['tagline'], 'address' => $brand['address'], 'website' => $brand['website_label'],
             'tax_number' => $brand['tax_number'], 'footer' => $brand['invoice_footer'], 'logo' => ClinicBrand::invoiceLogoData($branch?->id),
+            'accent' => $theme['primary'], 'deep' => $theme['sidebar'],
         ];
     }
 
@@ -101,22 +103,47 @@ class BookingDocuments
         return $currency.' '.number_format($cents / 100, 2);
     }
 
-    /** @param array<string, mixed> $data */
+    /** A price as the booking page shows it: "$70", or "$70.50" when there are cents. */
+    public static function shortMoney(int $cents, string $currency): string
+    {
+        $symbol = ['CAD' => '$', 'USD' => '$', 'GBP' => '£', 'EUR' => '€'][$currency] ?? $currency.' ';
+
+        return $symbol.number_format($cents / 100, $cents % 100 === 0 ? 0 : 2);
+    }
+
+    /**
+     * The document as a PDF response. A document longer than a page is drawn a second time with its page count,
+     * so its footer can say "Page 1 of 2".
+     *
+     * @param  array<string, mixed>  $data
+     */
     public function pdf(string $view, array $data, string $filename): \Illuminate\Http\Response
     {
-        $options = new Options;
-        $options->set('isRemoteEnabled', false);
-        $options->set('defaultFont', 'DejaVu Sans');
-        $options->setChroot(public_path());
-        $pdf = new Dompdf($options);
-        $pdf->loadHtml(view($view, $data)->render());
-        $pdf->setPaper('A4');
-        $pdf->render();
+        $pdf = $this->render($view, $data);
+        $pages = $pdf->getCanvas()->get_page_count();
+        if ($pages > 1) {
+            $pdf = $this->render($view, $data + ['page_count' => $pages]);
+        }
 
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.Str::slug($filename).'.pdf"',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function render(string $view, array $data): Dompdf
+    {
+        $options = new Options;
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'Helvetica');
+        $options->setChroot(public_path());
+        $pdf = new Dompdf($options);
+        $pdf->loadHtml(view($view, $data)->render());
+        $pdf->setPaper('letter');
+        $pdf->render();
+
+        return $pdf;
     }
 }

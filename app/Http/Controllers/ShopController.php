@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CartLineRequest;
 use App\Services\BookingConsent;
 use App\Services\BookingDocuments;
 use App\Services\BookingImagery;
@@ -30,26 +31,10 @@ class ShopController extends Controller
 {
     public function __construct(private ShopCart $cart) {}
 
-    public function add(Request $request, string $branchSlug): JsonResponse|RedirectResponse
+    public function add(CartLineRequest $request, string $branchSlug): JsonResponse|RedirectResponse
     {
-        $data = $request->validate([
-            'type' => ['required', Rule::in(ShopCart::TYPES)],
-            'key' => ['nullable', 'regex:/^[a-z0-9]{10}$/'],
-            'id' => 'nullable|integer|min:1',
-            'quantity' => 'nullable|integer|between:1,20',
-            'gift_kind' => 'required_if:type,gift_card|nullable|in:amount,package',
-            'gift_amount' => 'required_if:gift_kind,amount|nullable|numeric|between:25,1000',
-            'gift_package_id' => 'required_if:gift_kind,package|nullable|integer',
-            'recipient_name' => 'required_if:type,gift_card|nullable|string|max:100',
-            'recipient_email' => 'nullable|email|max:255',
-            'recipient_phone' => 'nullable|string|max:40',
-            'message' => 'nullable|string|max:300',
-        ], ['gift_amount.between' => 'A gift card can be worth $25 to $1,000.', 'recipient_name.required_if' => 'Who is the gift card for?']);
-        $gift = $data['type'] === 'gift_card' ? [
-            'kind' => $data['gift_kind'], 'amount_cents' => $data['gift_kind'] === 'amount' ? (int) round($data['gift_amount'] * 100) : null,
-            'package_id' => $data['gift_kind'] === 'package' ? (int) $data['gift_package_id'] : null, 'recipient_name' => $data['recipient_name'],
-            'recipient_email' => $data['recipient_email'] ?? null, 'recipient_phone' => $data['recipient_phone'] ?? null, 'message' => $data['message'] ?? null,
-        ] : [];
+        $data = $request->validated();
+        $gift = $request->gift();
         $visit = $data['type'] === 'service' ? $this->visit($request) : [];
         $added = null;
         if ($data['type'] === 'gift_card' && ! empty($data['key'])) {
@@ -73,7 +58,7 @@ class ShopController extends Controller
             }
         }
         if ($request->expectsJson()) {
-            return response()->json(['message' => $message, 'count' => $this->cart->count(), 'line' => $added ? ['name' => $added['name'], 'detail' => $added['detail'], 'for' => $added['for']] : null]);
+            return response()->json(['message' => $message, 'count' => $this->cart->count(), 'line' => $added ? ['name' => $added['name'], 'detail' => $added['detail'], 'for' => $added['for']] : null, 'cart' => $this->cart->summary()]);
         }
 
         return redirect("/book/{$branchSlug}/cart")->with('cart_message', $message);
@@ -83,14 +68,13 @@ class ShopController extends Controller
      * The booked time and the person a treatment is for, from the last steps of the booking page.
      * A signed-in client booking for themselves is taken from their account.
      *
-     * @return array{staff_id: int, starts_at: string, package_id: int|null, person: array<string, string>, consent: array<string, mixed>|null}
+     * @return array{starts_at: string, package_id: int|null, person: array<string, string>, consent: array<string, mixed>|null}
      */
     private function visit(Request $request): array
     {
         $account = Auth::guard('customer')->user();
         $data = $request->validate([
             'service_id' => ['bail', 'required', 'integer', \App\Services\BranchValidation::exists('services')],
-            'staff_id' => ['bail', 'required', 'integer', \App\Services\BranchValidation::exists('staff')],
             'package_id' => ['bail', 'nullable', 'integer', \App\Services\BranchValidation::exists('packages')],
             'starts_at' => 'required|date_format:Y-m-d\\TH:i',
             'for' => 'required|in:me,other',
@@ -114,7 +98,7 @@ class ShopController extends Controller
             $consent['signed_at'] = (string) $consent['signed_at'];
         }
 
-        return ['staff_id' => (int) $data['staff_id'], 'starts_at' => $data['starts_at'], 'package_id' => isset($data['package_id']) ? (int) $data['package_id'] : null, 'person' => $person, 'consent' => $consent];
+        return ['starts_at' => $data['starts_at'], 'package_id' => isset($data['package_id']) ? (int) $data['package_id'] : null, 'person' => $person, 'consent' => $consent];
     }
 
     public function show(Request $request, BranchContext $context, string $branchSlug): View
@@ -186,9 +170,12 @@ class ShopController extends Controller
         return redirect("/book/{$branchSlug}/cart");
     }
 
-    public function remove(string $branchSlug, string $key): RedirectResponse
+    public function remove(Request $request, string $branchSlug, string $key): JsonResponse|RedirectResponse
     {
         $this->cart->remove($key);
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Removed from your cart.', 'count' => $this->cart->count(), 'cart' => $this->cart->summary()]);
+        }
 
         return redirect("/book/{$branchSlug}/cart")->with('cart_message', 'Removed from your cart.');
     }

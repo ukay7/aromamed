@@ -7,6 +7,8 @@ use App\Http\Controllers\ClientCareController;
 use App\Http\Controllers\CustomerAccountController;
 use App\Http\Controllers\CustomerPortalController;
 use App\Http\Controllers\ShopController;
+use App\Http\Controllers\SiteController;
+use App\Http\Controllers\StaffBookingController;
 use App\Http\Controllers\FormController;
 use App\Http\Controllers\GiftCardController;
 use App\Http\Controllers\OrderController;
@@ -15,14 +17,19 @@ use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\PublicAvailabilityController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect('/admin'));
 Route::get('/media/branches/{branch}/{folder}/{file}', MediaController::class)
     ->whereNumber('branch')->whereIn('folder', ['brand', 'catalog'])->where('file', '[A-Za-z0-9_-]+\.(png|jpg|webp)');
 Route::get('/login', fn () => view('login'))->middleware('guest')->name('login');
 Route::post('/login', [WorkspaceController::class, 'login'])->middleware(['guest', 'throttle:6,1']);
 Route::post('/logout', [WorkspaceController::class, 'logout'])->middleware('auth');
 Route::middleware(ClinicSession::class)->group(function (): void {
-    Route::get('/book', [PublicSiteController::class, 'index']);
+    Route::get('/', [SiteController::class, 'home']);
+    Route::get('/book', [SiteController::class, 'book']);
+    Route::get('/about', [SiteController::class, 'about']);
+    Route::get('/treatments', [SiteController::class, 'treatments']);
+    Route::get('/shop', [SiteController::class, 'shop']);
+    Route::get('/contact', [SiteController::class, 'contact']);
+    Route::post('/contact', [SiteController::class, 'send'])->middleware('throttle:5,1');
     Route::get('/book/{branchSlug}', [PublicSiteController::class, 'index']);
     Route::get('/book/{branchSlug}/slots', PublicAvailabilityController::class)->middleware('throttle:60,1,public-slots');
     Route::post('/book/{branchSlug}', [PublicSiteController::class, 'book'])->middleware('throttle:10,1');
@@ -79,8 +86,18 @@ Route::middleware(ClinicSession::class)->group(function (): void {
         });
     });
     Route::middleware('auth')->group(function (): void {
+        Route::get('/admin/book', [StaffBookingController::class, 'show']);
         Route::get('/admin/{path?}', fn () => view('workspace'))->where('path', '.*');
         Route::prefix('api')->group(function (): void {
+            Route::get('staff-booking/clients', [StaffBookingController::class, 'clients']);
+            Route::post('staff-booking/clients', [StaffBookingController::class, 'newClient']);
+            Route::get('staff-booking/slots', [StaffBookingController::class, 'slots'])->middleware('throttle:120,1');
+            Route::get('staff-booking/drafts', [StaffBookingController::class, 'drafts']);
+            Route::delete('staff-booking/drafts/{client}', [StaffBookingController::class, 'discard'])->whereNumber('client');
+            Route::post('staff-booking/cart', [StaffBookingController::class, 'add']);
+            Route::delete('staff-booking/cart/{key}', [StaffBookingController::class, 'remove'])->where('key', '[a-z0-9]{10}');
+            Route::post('staff-booking/discount', [StaffBookingController::class, 'discount']);
+            Route::post('staff-booking/confirm', [StaffBookingController::class, 'confirm']);
             Route::get('bootstrap', [WorkspaceController::class, 'bootstrap']);
             Route::post('branch-selection', [OrganizationController::class, 'select']);
             Route::get('organization', [OrganizationController::class, 'index']);
@@ -93,6 +110,7 @@ Route::middleware(ClinicSession::class)->group(function (): void {
             Route::post('organization/memberships', [OrganizationController::class, 'membership']);
             Route::get('appointments/options', [ModuleController::class, 'bookingOptions']);
             Route::get('appointments/slots', [ModuleController::class, 'bookingSlots'])->middleware('throttle:120,1');
+            Route::get('appointments/{id}/practitioners', [ModuleController::class, 'visitPractitioners'])->whereNumber('id');
             Route::get('dashboard', [InsightsController::class, 'dashboard']);
             Route::get('reports', [InsightsController::class, 'reports']);
             Route::get('settings', [WorkspaceController::class, 'settings']);

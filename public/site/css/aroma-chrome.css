@@ -1,0 +1,138 @@
+/* Aroma Med Spa: the top bar, the header and the footer of every public page.
+   The website's own pages load this after the PureGlow template. The booking, cart and account pages load
+   it beside their own stylesheet, and the last part of this file gives those pages the few template pieces
+   the header and the footer lean on: its fonts, its link and heading defaults and its pill button.
+   The colors come from the location, set in the page head. */
+
+:root {
+    --pureglow-black: #2a1a24;
+    --pureglow-black-rgb: 42, 26, 36;
+    --pureglow-gray: #6e5f68;
+    --pureglow-gray-rgb: 110, 95, 104;
+    --pureglow-bdr-color: #eedfe8;
+    --aroma-accent: color-mix(in srgb, var(--pureglow-base) 70%, var(--aroma-deep));
+    --aroma-soft: color-mix(in srgb, var(--pureglow-base) 8%, #fff);
+    --aroma-tint: color-mix(in srgb, var(--pureglow-base) 16%, #fff);
+    --aroma-line: color-mix(in srgb, var(--pureglow-base) 18%, #f3ecef);
+    --aroma-shadow: 0 24px 50px -28px rgba(var(--aroma-deep-rgb), .45);
+    --pureglow-font: "Montserrat", sans-serif;
+    --pureglow-font-two: "Prata", serif;
+    --pureglow-white: #fff;
+}
+
+/* The header and the footer keep the website's width on every page, whatever the page's own wrap is. */
+.topbar > .wrap.wrap, .site-header > .wrap.wrap, .site-foot > .wrap.wrap { width: min(1170px, calc(100% - 48px)); margin: auto; }
+
+/* ---------- Top bar and header ---------- */
+.topbar { background: var(--aroma-deep); color: #fff; font-size: 13px; }
+.topbar .wrap { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 9px 0; }
+.topbar a { color: #fff; }
+.topbar a:last-child { color: color-mix(in srgb, var(--pureglow-base) 30%, #fff); font-weight: 600; }
+.topbar i { margin-right: 8px; opacity: .85; }
+
+.site-header { position: sticky; top: 0; background: #fff; z-index: 99; box-shadow: 0 2px 14px rgba(var(--aroma-deep-rgb), .06); }
+.nav-inner { display: flex; justify-content: space-between; align-items: center; gap: 22px; min-height: 96px; }
+.wordmark { display: flex; align-items: center; gap: 12px; font-family: var(--pureglow-font-two); font-size: 32px; color: var(--pureglow-black); line-height: 1.1; }
+.wordmark:hover { color: var(--pureglow-black); }
+.wordmark .brand-logo { width: 40px; height: auto; flex: none; }
+.brand-small { display: block; font-family: var(--pureglow-font); font-size: 10px; letter-spacing: 5px; text-transform: uppercase; text-align: center; margin-top: 6px; color: var(--aroma-accent); }
+#navigation { display: flex; align-items: center; gap: 30px; margin-left: auto; }
+#navigation > a:not(.thm-btn) { font-size: 16px; font-weight: 500; color: var(--pureglow-black); position: relative; }
+#navigation > a:not(.thm-btn)::after { content: ''; position: absolute; left: 0; bottom: -9px; height: 2px; width: 0; background: var(--pureglow-base); transition: width .3s; }
+#navigation > a:hover::after, #navigation > a.active::after { width: 100%; }
+#navigation > a.active, #navigation > a:not(.thm-btn):hover { color: var(--pureglow-base); }
+#navigation .nav-menu-book { display: none; }
+.nav-actions { display: flex; align-items: center; gap: 10px; }
+.nav-icon { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--aroma-line); color: var(--pureglow-black); font-size: 18px; transition: background .25s, color .25s, border-color .25s, transform .25s; }
+.nav-icon:hover { background: var(--aroma-soft); color: var(--pureglow-base); border-color: var(--pureglow-base); transform: translateY(-1px); }
+.nav-icon b { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--pureglow-base); color: #fff; font: 700 11px/20px var(--pureglow-font); text-align: center; box-shadow: 0 0 0 2px #fff; }
+.nav-icon b.is-bumped { animation: cart-bump .5s ease; }
+@keyframes cart-bump { 40% { transform: scale(1.35); } }
+.nav-cta { margin-left: 6px; font-size: 15px !important; }
+.nav-cta > span { width: 38px !important; height: 38px !important; }
+.menu-toggle { display: none; }
+
+/* ---------- Footer ---------- */
+.site-foot { padding: 90px 0 0; background: var(--aroma-deep); color: rgba(255, 255, 255, .72); }
+.site-foot .wordmark { margin-bottom: 22px; }
+.site-foot .wordmark, .site-foot .wordmark:hover { color: #fff; }
+.site-foot .brand-small { color: color-mix(in srgb, var(--pureglow-base) 35%, #fff); }
+.footer-main { display: grid; grid-template-columns: 1.15fr .8fr 1fr 1.15fr; gap: 40px; padding-bottom: 60px; }
+.footer-main h3 { font-size: 24px; color: #fff; margin-bottom: 22px; }
+.footer-main a:not(.wordmark):not(.thm-btn) { display: block; color: rgba(255, 255, 255, .78); margin-bottom: 11px; overflow-wrap: anywhere; transition: color .2s; }
+.footer-main a:not(.wordmark):not(.thm-btn):hover { color: #fff; }
+.footer-main p { margin-bottom: 18px; color: rgba(255, 255, 255, .72); }
+.footer-tag { letter-spacing: 2px; color: color-mix(in srgb, var(--pureglow-base) 35%, #fff); font-size: 13px; }
+.footer-social { display: flex; gap: 10px; margin-top: 22px; }
+.footer-main .footer-social a { display: grid !important; place-items: center; width: 40px; height: 40px; margin: 0 !important; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .2); }
+.footer-main .footer-social a:hover { background: var(--pureglow-base); border-color: var(--pureglow-base); }
+.footer-hours { margin-bottom: 6px !important; font-size: 14px; }
+.footer-hours span { display: block; color: #fff; }
+.footer-book { margin-top: 8px; font-size: 15px !important; }
+.footer-book > span { width: 38px !important; height: 38px !important; }
+.footer-bottom { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; border-top: 1px solid rgba(255, 255, 255, .14); padding: 25px 0; font-size: 14px; }
+.footer-bottom p { margin: 0; }
+.footer-bottom-links { display: flex; gap: 22px; flex-wrap: wrap; }
+.footer-bottom a { color: #fff; }
+
+/* ---------- Smaller screens ---------- */
+@media (max-width: 1199px) {
+    #navigation { gap: 20px; }
+    #navigation > a:not(.thm-btn) { font-size: 15px; }
+    .nav-cta { display: none !important; }
+    .footer-main { gap: 25px; }
+}
+
+@media (max-width: 991px) {
+    .topbar .wrap > span { display: none; }
+    .nav-inner { min-height: 82px; }
+    .menu-toggle { display: flex; flex-direction: column; gap: 6px; background: none; border: 0; padding: 12px 6px 12px 10px; cursor: pointer; }
+    .menu-toggle span { width: 26px; height: 2px; background: var(--pureglow-black); }
+    #navigation { display: none; position: absolute; top: 82px; left: 0; right: 0; background: #fff; flex-direction: column; align-items: stretch; gap: 4px; padding: 18px 26px 26px; box-shadow: 0 20px 25px rgba(0, 0, 0, .08); margin: 0; }
+    #navigation.is-open { display: flex; }
+    #navigation > a:not(.thm-btn) { font-size: 16px; padding: 10px 4px; }
+    #navigation > a:not(.thm-btn)::after { display: none; }
+    #navigation .nav-menu-book { display: inline-flex; align-self: start; margin-top: 10px; }
+    .footer-main { grid-template-columns: repeat(2, 1fr); gap: 40px; }
+}
+
+@media (max-width: 767px) {
+    .topbar { font-size: 11px; }
+    .topbar .wrap { gap: 12px; }
+    .topbar > .wrap.wrap, .site-header > .wrap.wrap, .site-foot > .wrap.wrap { width: calc(100% - 40px); }
+    .wordmark { font-size: 26px; gap: 8px; }
+    .wordmark .brand-logo { width: 32px; }
+    .brand-small { letter-spacing: 3px; font-size: 9px; }
+    .nav-icon { width: 40px; height: 40px; font-size: 16px; }
+    .nav-actions { gap: 6px; }
+    .site-foot { padding-top: 65px; }
+    .footer-main { gap: 35px 20px; }
+    .footer-main > div:first-child, .footer-main > div:last-child { grid-column: 1 / -1; }
+    .footer-main h3 { font-size: 22px; }
+    .footer-bottom { font-size: 12px; gap: 12px; }
+}
+
+@media (max-width: 400px) {
+    .footer-main { grid-template-columns: 1fr; }
+    .wordmark > span { font-size: 22px; }
+}
+
+/* ---------- On the booking, cart and account pages ----------
+   These pages (body.portal) have their own stylesheet in place of the template's. What the template gives
+   the header and the footer for free is given here instead, at the template's own low weight, so every
+   rule above still decides how they look. */
+.portal .topbar, .portal .site-header, .portal .site-foot { font-family: var(--pureglow-font); font-weight: 400; line-height: 26px; letter-spacing: normal; -webkit-font-smoothing: auto; text-rendering: auto; }
+.portal .site-header, .portal .site-foot { font-size: 16px; }
+.portal .site-header { color: var(--pureglow-gray); }
+:where(.portal .topbar, .portal .site-header, .portal .site-foot) a { text-decoration: none; transition: all .5s ease; }
+:where(.portal .site-foot) h3 { margin: 0; font-family: var(--pureglow-font-two); font-weight: 500; line-height: 1.2; letter-spacing: normal; }
+:where(.portal .site-foot) p { margin: 0; }
+:where(.portal .topbar, .portal .site-header, .portal .site-foot) img { display: inline; vertical-align: middle; }
+:where(.portal) .thm-btn { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 14px; vertical-align: middle; overflow: hidden; padding: 6px 6px 6px 30px; border: 0; border-radius: 30px; background-color: var(--pureglow-base); color: var(--pureglow-white); font-size: 17px; line-height: 17px; font-weight: 600; text-transform: capitalize; cursor: pointer; transition: all .5s linear; -webkit-appearance: none; }
+:where(.portal) .thm-btn > span { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background-color: var(--pureglow-black); color: var(--pureglow-white); font-size: 15px; transition: all .5s linear; }
+:where(.portal) .thm-btn::before, :where(.portal) .thm-btn::after { content: ""; position: absolute; z-index: -1; width: 50%; height: 0; visibility: hidden; opacity: 0; background-color: var(--pureglow-black); transition: all .4s ease-in-out; }
+:where(.portal) .thm-btn::before { top: 0; left: 0; }
+:where(.portal) .thm-btn::after { right: 0; bottom: 0; }
+:where(.portal) .thm-btn:hover { color: var(--pureglow-white); }
+:where(.portal) .thm-btn:hover > span { background-color: var(--pureglow-base); color: var(--pureglow-white); }
+:where(.portal) .thm-btn:hover::before, :where(.portal) .thm-btn:hover::after { width: 100%; height: 100%; visibility: visible; opacity: 1; }

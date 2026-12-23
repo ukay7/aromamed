@@ -67,7 +67,7 @@ class PriceListAndDocumentsTest extends TestCase
         $this->assertSame(40000, DB::table('packages')->where('service_id', $face->id)->value('price_cents'));
         $this->assertTrue(DB::table('audit_logs')->where('branch_id', $this->branch)->where('action', 'price_list_loaded')->exists());
 
-        $this->get('/book/aroma-downtown')->assertOk()->assertSee('Laser Hair Removal – Face')->assertSee('Save 20')->assertSee('per visit');
+        $this->get('/book/aroma-downtown')->assertOk()->assertSee('Laser Hair Removal – Face')->assertSee('Save $20')->assertSee('per visit');
     }
 
     public function test_price_list_preview_matches_what_loading_creates(): void
@@ -135,6 +135,22 @@ class PriceListAndDocumentsTest extends TestCase
         $this->assertSame(24, DB::table('services')->where('branch_id', 1)->where('status', 'active')->count());
         $this->assertSame($keptBefore + 24, DB::table('services')->where('branch_id', 1)->count());
         $this->get('/book/aroma-north-york')->assertOk()->assertSee('HydraFacial Signature (60 min)')->assertDontSee('Skin consultation');
+    }
+
+    public function test_home_page_shows_the_menu_and_packages_and_links_to_the_spa_that_offers_them(): void
+    {
+        $this->artisan('clinic:load-price-list', ['branch' => 'aroma-downtown'])->assertSuccessful();
+        DB::table('services')->where('branch_id', '!=', $this->branch)->update(['online_booking' => false]);
+        $this->assertGreaterThan(1, DB::table('branches')->where('active', true)->count());
+
+        $this->get('/')->assertOk()
+            ->assertSee('Laser Hair Removal')->assertSee('Add to cart')
+            ->assertSee(url('/book/aroma-downtown').'#category=Laser%20Hair%20Removal', false)
+            ->assertSee(url('/book/aroma-downtown').'#packages', false)
+            ->assertSee(url('/book/aroma-downtown').'#gift', false);
+
+        DB::table('services')->update(['online_booking' => false]);
+        $this->get('/')->assertOk()->assertDontSee('Add to cart')->assertSee('id="locations"', false)->assertSee('Online booking opens soon');
     }
 
     public function test_online_booking_gets_a_reference_and_a_signed_pdf(): void

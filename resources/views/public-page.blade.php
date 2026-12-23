@@ -17,5 +17,6 @@
             <a class="btn btn-brand btn-lg" href="{{ url('/book/'.$branchSlug) }}">Book a visit @include('partials.booking-icon', ['name' => 'arrow-right'])</a>
         </article>
     </main>
+    @include('partials.booking-footer')
 </body>
 </html>

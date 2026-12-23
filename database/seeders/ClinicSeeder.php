@@ -22,7 +22,7 @@ class ClinicSeeder extends Seeder
             foreach ($permissionModules as $module) { foreach (['view', 'create', 'edit'] as $action) { DB::table('permissions')->insert(['name' => $module.'.'.$action, 'module' => $module, 'action' => $action]); } }
             $roleScopes = [
                 'Manager' => array_diff($permissionModules, ['access']),
-                'Receptionist' => ['dashboard','appointments','blocked_times','waitlist','follow_ups','clients','services','staff','packages','invoices','orders','gift_cards','tasks','form_templates'],
+                'Receptionist' => ['dashboard','appointments','blocked_times','waitlist','website_messages','follow_ups','clients','services','staff','packages','invoices','orders','gift_cards','tasks','form_templates'],
                 'Doctor' => ['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
                 'Practitioner' => ['dashboard','appointments','follow_ups','clients','treatment_records','form_templates','photos','services','tasks'],
                 'Accountant' => ['dashboard','invoices','orders','gift_cards','reports','clients'],
@@ -84,6 +84,7 @@ class ClinicSeeder extends Seeder
             }
             $insert('payment_methods', ['name'=>'Cash']);
             $insert('payment_methods', ['name'=>'Gift card']);
+            \App\Services\SiteContent::seedFaqs(1);
             $invoice = $insert('invoices', ['number'=>'AM-00001','client_id'=>2,'due_on'=>today()->addDays(7),'subtotal_cents'=>13500,'discount_cents'=>0,'tax_cents'=>1755,'total_cents'=>15255,'request_id'=>'sample-invoice-1']);
             DB::table('invoice_lines')->insert(['invoice_id'=>$invoice,'description'=>'Signature facial','item_type'=>'service','item_id'=>8,'quantity'=>1,'unit_price_cents'=>13500,'total_cents'=>13500,'branch_id'=>1]);
             $insert('payments', ['invoice_id'=>$invoice,'payment_method_id'=>1,'amount_cents'=>10000,'request_id'=>'sample-payment-1','user_id'=>$user]);

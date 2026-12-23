@@ -1,6 +1,5 @@
 @extends('pdf.layout', ['title' => $form['name']])
 
-@section('content')
 @php
     $long = fn (?string $value) => $value ? \Carbon\CarbonImmutable::parse($value)->format('F j, Y') : '';
     $answer = function (array $field) use ($answers, $long): string {
@@ -22,63 +21,83 @@
 
         return (string) $value;
     };
+    $kind = match ($form['kind'] ?? null) {
+        'consent' => 'Consent form',
+        'intake' => 'Intake form',
+        default => 'Client form',
+    };
 @endphp
-<style>
-    .form-title { margin: 20px 0 4px; font-family: 'DejaVu Serif', serif; font-size: 20px; }
-    .section { margin-top: 16px; }
-    .section h2 { margin: 0 0 6px; font-family: 'DejaVu Serif', serif; font-size: 14px; color: #8f2873; border-bottom: 1px solid #ead2e2; padding-bottom: 3px; }
-    .qa { width: 100%; border-collapse: collapse; }
-    .qa td { width: 50%; padding: 5px 8px 5px 0; vertical-align: top; }
-    .q { font-size: 9px; color: #7d6577; }
-    .a { display: block; min-height: 14px; border-bottom: 1px solid #e7dfe3; padding: 2px 0; }
-    .blank { color: #b3a2ad; font-style: italic; }
-    .terms { margin-top: 16px; padding: 10px 12px; background: #fcf5f9; font-size: 10px; color: #4b3546; }
-    .sign { width: 100%; margin-top: 18px; }
-    .sign td { width: 50%; vertical-align: bottom; padding-right: 14px; }
-    .sign img { height: 60px; }
-    .closing { margin-top: 16px; text-align: center; font-weight: bold; font-style: italic; font-size: 10px; color: #7d6577; }
-</style>
-<h1 class="form-title">{{ $form['name'] }}</h1>
-<span class="muted">{{ $client['name'] }} · Signed {{ $long($signed_at) }}{{ $online ? ' online' : ' at the clinic' }} · Version {{ $version }}</span>
 
-@foreach ($form['fields']['sections'] as $section)
-    <div class="section">
-        @if ($section['title'])<h2>{{ $section['title'] }}</h2>@endif
-        @php($cells = [])
-        @foreach ($section['fields'] as $field)
-            @if (in_array($field['type'], ['heading', 'note'], true))
-                @php($cells[] = ['wide' => true, 'html' => '<span class="q">'.e($field['label']).'</span>'])
+@section('doc_type', $kind)
+@section('doc_number', 'F-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT))
+@section('doc_status')
+    <span class="pill pill-signed">Signed</span>
+@endsection
+
+@section('content')
+<div class="form-name serif">{{ $form['name'] }}</div>
+<p class="form-intro">Completed and signed by {{ $client['name'] }}. This copy shows the form exactly as it was signed.</p>
+
+<div class="meta"><table><tr>
+    <td class="first"><div class="label">Client</div><div class="value">{{ $client['name'] }}</div></td>
+    <td><div class="label">Signed on</div><div class="value">{{ $long($signed_at) }}</div></td>
+    <td><div class="label">Signed</div><div class="value">{{ $online ? 'Online' : 'At the clinic' }}</div></td>
+    @if (! empty($appointment_id))<td><div class="label">Visit</div><div class="value">{{ \App\Services\BookingDocuments::reference((int) $appointment_id) }}</div></td>@endif
+    <td><div class="label">Form version</div><div class="value">{{ $version }}</div></td>
+</tr></table></div>
+
+@foreach ($form['fields']['sections'] as $sectionIndex => $section)
+    <div class="section-title"><span class="count">{{ str_pad((string) ($sectionIndex + 1), 2, '0', STR_PAD_LEFT) }}</span>&nbsp;&nbsp;{{ $section['title'] ?: 'Details' }}</div>
+    @php($cells = [])
+    @foreach ($section['fields'] as $field)
+        @if (in_array($field['type'], ['heading', 'note'], true))
+            @php($cells[] = ['wide' => true, 'html' => '<div class="qa-note">'.e($field['label']).'</div>'])
+        @else
+            @php($text = $answer($field))
+            @php($cells[] = ['wide' => $field['width'] === 'full' || in_array($field['type'], ['textarea', 'checkbox', 'agree'], true), 'html' => '<div class="q">'.e($field['label']).'</div><div class="a'.($text === '' ? ' a-blank' : '').'">'.($text === '' ? 'No answer' : nl2br(e($text))).'</div>'])
+        @endif
+    @endforeach
+    <table class="qa">
+        @php($open = null)
+        @foreach ($cells as $cell)
+            @if ($cell['wide'])
+                @if ($open)<tr><td>{!! $open !!}</td><td class="right"></td></tr>@php($open = null)@endif
+                <tr><td class="wide" colspan="2">{!! $cell['html'] !!}</td></tr>
+            @elseif ($open)
+                <tr><td>{!! $open !!}</td><td class="right">{!! $cell['html'] !!}</td></tr>@php($open = null)
             @else
-                @php($text = $answer($field))
-                @php($cells[] = ['wide' => $field['width'] === 'full' || in_array($field['type'], ['textarea', 'checkbox', 'agree'], true), 'html' => '<span class="q">'.e($field['label']).'</span><span class="a'.($text === '' ? ' blank' : '').'">'.($text === '' ? 'No answer' : nl2br(e($text))).'</span>'])
+                @php($open = $cell['html'])
             @endif
         @endforeach
-        <table class="qa">
-            @php($open = null)
-            @foreach ($cells as $cell)
-                @if ($cell['wide'])
-                    @if ($open)<tr><td>{!! $open !!}</td><td></td></tr>@php($open = null)@endif
-                    <tr><td colspan="2">{!! $cell['html'] !!}</td></tr>
-                @elseif ($open)
-                    <tr><td>{!! $open !!}</td><td>{!! $cell['html'] !!}</td></tr>@php($open = null)
-                @else
-                    @php($open = $cell['html'])
-                @endif
-            @endforeach
-            @if ($open)<tr><td>{!! $open !!}</td><td></td></tr>@endif
-        </table>
-    </div>
+        @if ($open)<tr><td>{!! $open !!}</td><td class="right"></td></tr>@endif
+    </table>
 @endforeach
 
 @if ($responses)
-    <div class="section"><h2>Answers</h2><span class="a">{!! nl2br(e($responses)) !!}</span></div>
+    <div class="section-title">Answers</div>
+    <div class="a">{!! nl2br(e($responses)) !!}</div>
 @endif
+
 @if ($form['content'])
-    <div class="terms"><strong>Acknowledgment &amp; Consent</strong><br>{!! nl2br(e($form['content'])) !!}</div>
+    <div class="consent">
+        <div class="label">Acknowledgment &amp; consent</div>
+        {!! nl2br(e($form['content'])) !!}
+    </div>
 @endif
-<table class="sign"><tr>
-    <td><span class="q">Client signature</span><br>@if ($signature_image)<img src="{{ $signature_image }}" alt="">@endif<span class="a">{{ $signed_name }}</span></td>
-    <td><span class="q">Date</span><span class="a">{{ $long($signed_at) }}</span></td>
+
+<table class="signature"><tr>
+    <td style="width:58%">
+        <div class="sign-space">@if ($signature_image)<img src="{{ $signature_image }}" alt="">@endif</div>
+        <div class="sign-line"></div>
+        <div class="label">Client signature</div>
+        <div class="value">{{ $signed_name }}</div>
+    </td>
+    <td class="last">
+        <div class="sign-date">{{ $long($signed_at) }}</div>
+        <div class="sign-line"></div>
+        <div class="label">Date</div>
+        <div class="value">{{ $online ? 'Signed online' : 'Signed at the clinic' }}</div>
+    </td>
 </tr></table>
-@if ($brand['form_footer'])<p class="closing">{{ $brand['form_footer'] }}</p>@endif
+@if (! empty($brand['form_footer']))<p class="form-footer">{{ $brand['form_footer'] }}</p>@endif
 @endsection

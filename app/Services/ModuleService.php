@@ -48,6 +48,10 @@ class ModuleService
                 foreach (['required_room_id' => ['room', 'chair'], 'required_device_id' => ['device']] as $field => $types) {
                     if (! empty($data[$field]) && ! DB::table('resources')->where('id', $data[$field])->where('status', 'active')->whereIn('type', $types)->exists()) { throw ValidationException::withMessages([$field => 'Choose an active resource of the correct type.']); }
                 }
+                $hours = array_key_exists('hours', $data) ? $this->serviceHours($data['hours']) : null;
+                unset($data['hours']);
+                if (array_key_exists('slot_minutes', $data)) { $data['slot_minutes'] = $data['slot_minutes'] ?: null; }
+                if (array_key_exists('capacity', $data) || ! $existing) { $data['capacity'] = max(1, (int) ($data['capacity'] ?? 1)); }
             }
             if ($module === 'blocked_times') {
                 DB::table('staff')->where('id', $data['staff_id'])->lockForUpdate()->first();
@@ -101,6 +105,10 @@ class ModuleService
             $data['updated_at'] = now();
             if ($id) { DB::table($module)->where('id', $id)->update($data); }
             else { $id = DB::table($module)->insertGetId($data + ['created_at' => now()]); }
+            if ($module === 'services' && $hours !== null) {
+                DB::table('service_hours')->where('service_id', $id)->delete();
+                DB::table('service_hours')->insert(array_map(fn (array $row): array => $row + ['service_id' => $id], $hours));
+            }
             if ($module === 'services' && $existing && (int) $existing->category_id !== (int) $data['category_id']) {
                 app(BookingProfileService::class)->addSpecialty(app(BranchContext::class)->requireBranch(), (int) $data['category_id'], DB::table('service_staff')->where('service_id', $id)->pluck('staff_id')->all());
             }
@@ -113,6 +121,46 @@ class ModuleService
             }
             return $id;
         }, 3);
+    }
+
+    /**
+     * The days and times a treatment runs, from the treatment form. An empty list means it follows the hours
+     * of the team who do it. Each day can have up to six time ranges that do not overlap.
+     *
+     * @return list<array{weekday: int, starts_at: string, ends_at: string}>
+     */
+    private function serviceHours(?string $json): array
+    {
+        $rows = json_decode((string) ($json ?: '[]'), true);
+        if (! is_array($rows) || count($rows) > 42) {
+            throw ValidationException::withMessages(['hours' => 'The days and times could not be read. Please set them again.']);
+        }
+        $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        $clean = [];
+        foreach ($rows as $row) {
+            $day = $row['day'] ?? null;
+            $from = (string) ($row['from'] ?? '');
+            $to = (string) ($row['to'] ?? '');
+            if (! is_int($day) || $day < 0 || $day > 6 || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $from) || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $to)) {
+                throw ValidationException::withMessages(['hours' => 'Each time needs a day, a start and an end.']);
+            }
+            if ($from >= $to) {
+                throw ValidationException::withMessages(['hours' => $days[$day].': the end time must be after the start time.']);
+            }
+            $clean[] = ['weekday' => $day, 'starts_at' => $from, 'ends_at' => $to];
+        }
+        usort($clean, fn (array $left, array $right): int => [$left['weekday'], $left['starts_at']] <=> [$right['weekday'], $right['starts_at']]);
+        foreach ($clean as $index => $row) {
+            $previous = $clean[$index - 1] ?? null;
+            if ($previous && $previous['weekday'] === $row['weekday'] && $row['starts_at'] < $previous['ends_at']) {
+                throw ValidationException::withMessages(['hours' => $days[$row['weekday']].': two time ranges overlap. Join them into one.']);
+            }
+        }
+        if (collect($clean)->countBy('weekday')->max() > 6) {
+            throw ValidationException::withMessages(['hours' => 'Use at most six time ranges on one day.']);
+        }
+
+        return $clean;
     }
 
     /**

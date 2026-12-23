@@ -124,12 +124,11 @@ class CustomerPortalController extends Controller
         }
         $branch = DB::table('branches')->find($branchId);
         $service = DB::table('services')->where('branch_id', $branchId)->find($serviceId);
-        $staff = DB::table('staff')->join('service_staff', 'service_staff.staff_id', '=', 'staff.id')->where('service_staff.service_id', $serviceId)
-            ->where('staff.status', 'active')->orderBy('staff.name')->get(['staff.*'])
-            ->map(fn (object $member): array => ['id' => $member->id, 'name' => PractitionerName::display($member)]);
+        $offered = DB::table('staff')->join('service_staff', 'service_staff.staff_id', '=', 'staff.id')->where('service_staff.service_id', $serviceId)
+            ->where('staff.status', 'active')->exists();
         $notice = (int) (DB::table('settings')->where('branch_id', $branchId)->where('key', 'booking_notice_hours')->value('value') ?? 12);
 
-        return $this->page('account.schedule', compact('what', 'branch', 'service', 'staff', 'notice'));
+        return $this->page('account.schedule', compact('what', 'branch', 'service', 'offered', 'notice'));
     }
 
     /** Free times for one week, for a treatment the client already bought. */
@@ -137,7 +136,7 @@ class CustomerPortalController extends Controller
     {
         $data = $request->validate([
             'order_item_id' => 'nullable|integer', 'client_package_id' => 'nullable|integer|required_without:order_item_id',
-            'staff_id' => 'required|integer|min:1', 'date' => 'required|date_format:Y-m-d|after_or_equal:today',
+            'date' => 'required|date_format:Y-m-d|after_or_equal:today',
         ]);
         $ids = $this->clients()->pluck('id');
         $target = ! empty($data['order_item_id'])
@@ -146,7 +145,7 @@ class CustomerPortalController extends Controller
         abort_unless($target, 404);
 
         return response()->json(['days' => $this->inBranch((int) $target->branch_id, fn (): array => $availability->week(
-            (int) $target->service_id, (int) $data['staff_id'], CarbonImmutable::parse($data['date'], config('app.timezone'))->startOfDay(), false,
+            (int) $target->service_id, CarbonImmutable::parse($data['date'], config('app.timezone'))->startOfDay(), false,
         ))]);
     }
 
@@ -154,7 +153,7 @@ class CustomerPortalController extends Controller
     {
         $data = $request->validate([
             'order_item_id' => 'nullable|integer', 'client_package_id' => 'nullable|integer|required_without:order_item_id',
-            'staff_id' => 'required|integer', 'starts_at' => 'required|date_format:Y-m-d\TH:i',
+            'starts_at' => 'required|date_format:Y-m-d\TH:i',
         ]);
         $ids = $this->clients()->pluck('id')->all();
         $branch = ! empty($data['order_item_id'])

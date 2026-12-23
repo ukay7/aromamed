@@ -622,6 +622,20 @@ a.metric:hover { background: var(--theme-soft); color: var(--ink); }
 .seg-filter { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line, #e7dde3); border-radius: 999px; background: #fff; }
 .seg-filter button { padding: 6px 14px; border: 0; border-radius: 999px; background: none; font-weight: 600; font-size: .85rem; color: inherit; }
 .seg-filter button[aria-pressed="true"] { background: var(--sage); color: #fff; }
+/* Appointments: the Calendar | Table switch, and the table's own day range and search. */
+.calendar-filters { align-items: center; flex-wrap: wrap; }
+.calendar-filters > .form-hint { flex: 1 1 220px; margin-top: 0; }
+.view-switch { flex: none; }
+.view-switch button { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.visit-tools { display: contents; }
+.visit-tools[hidden] { display: none; }
+.visit-tools > .pick { width: 170px; }
+.calendar-filters #visit-search { flex: 1 1 220px; width: auto; max-width: 340px; }
+.visit-table .visit-day, .visit-table .visit-time { white-space: nowrap; }
+.visit-table td, .visit-table th { padding-left: 10px !important; padding-right: 10px !important; }
+.visit-table tbody tr.is-new-day:not(:first-child) td { border-top: 2px solid var(--line); }
+.draft-count { margin-left: 4px; padding: 1px 7px; border-radius: 99px; background: var(--sage); color: #fff; font-size: .7rem; font-weight: 700; }
+.visit-today { margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: var(--sage); color: #fff; font-size: .68rem; font-weight: 700; vertical-align: 1px; }
 .filter-search { display: inline-flex; gap: 8px; align-items: center; min-width: 260px; padding: 0 12px; border: 1px solid var(--line, #e7dde3); border-radius: 999px; background: #fff; }
 .filter-search input { flex: 1; min-height: 38px; border: 0; outline: 0; background: none; }
 .d-block { display: block; }
@@ -672,10 +686,64 @@ a.metric:hover { background: var(--theme-soft); color: var(--ink); }
 .slot-empty { grid-column: 1 / -1; margin: 0; padding: 14px 4px; color: var(--muted); font-size: 12px; }
 .slot-chosen { margin: 12px 0 0; font-size: 12px; font-weight: 600; color: var(--ink); }
 .slot-chosen i { color: var(--sage); }
+/* Who does the chosen time: the free practitioners, or leave it for check-in. */
+.slot-time { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.slot-time small { color: var(--sage); font-size: 10px; font-weight: 700; }
+.slot-time small.is-none { color: var(--muted); font-weight: 500; }
+.slot-time[aria-pressed="true"] small { color: #fff; }
+.slot-team { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.slot-team strong { display: block; margin-bottom: 8px; font-size: 12px; }
+.slot-team-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; }
+.team-chip i { color: var(--sage); font-size: 11px; }
+.team-chip:hover { border-color: var(--sage); }
+.team-chip[aria-pressed="true"] { border-color: var(--sage); background: var(--sage); color: #fff; }
+.team-chip[aria-pressed="true"] i { color: #fff; }
+.team-chip.is-later { border-style: dashed; }
+.slot-team-note { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.slot-team-note:empty { display: none; }
+.pick-staff { display: grid; gap: 8px; margin: 4px 0 14px; }
+.pick-staff label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-weight: 600; cursor: pointer; }
+.pick-staff label:has(input:checked) { border-color: var(--sage); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sage) 18%, transparent); }
+.pick-staff label.is-busy { color: var(--muted); cursor: not-allowed; background: #faf8f9; }
+.pick-staff small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 11px; }
+.lane.is-unassigned .lane-name i { background: repeating-linear-gradient(45deg, #c9b9c2 0 3px, transparent 3px 6px) !important; }
+.lane.is-unassigned .visit { --lane: #9a8a93; border-style: dashed; }
+/* Calendar: a visit nobody is doing yet. */
+.fc-event.is-unassigned { border-style: dashed !important; border-color: #7d6e76 !important; }
+/* Calendar: who and what on a visit's block, a little heavier, so the words stand out on any practitioner's color. */
+.fc-event:not(.follow-up-mark) .fc-title { font-weight: 600; }
+/* Treatment form: the days and times it is offered. */
+.sched { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.sched-head strong { display: block; font-size: 12px; }
+.sched-head small { color: var(--muted); font-size: 11px; }
+.sched-mode { display: flex; flex-wrap: wrap; gap: 6px; }
+.sched-mode button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; }
+.sched-mode button i { color: var(--sage); font-size: 11px; }
+.sched-mode button:hover { border-color: var(--sage); }
+.sched-mode button[aria-pressed="true"] { border-color: var(--sage); background: var(--sage); color: #fff; }
+.sched-mode button[aria-pressed="true"] i { color: #fff; }
+.sched-days { display: grid; gap: 6px; }
+.sched-days[hidden] { display: none; }
+.sched-day { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #faf8f9; }
+.sched-day.is-on { background: color-mix(in srgb, var(--sage) 8%, #fff); }
+.sched .sched-name { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.sched-ranges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 34px; }
+.sched-ranges:empty::before { content: 'Not offered'; color: var(--muted); font-size: 12px; }
+.sched-range { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.sched-range input { width: 104px; min-height: 30px; padding: 3px 4px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; }
+.sched-range > span { color: var(--muted); font-size: 11px; }
+.sched-range .icon-button { width: 26px; height: 26px; }
+.sched-preview { margin: 0; color: var(--ink); font-size: 12px; line-height: 1.5; }
+.sched-preview strong { color: var(--sage); }
+.sched-preview .is-warning { color: #a0522d; }
+@media (max-width: 640px) { .sched-day { grid-template-columns: 1fr auto; } .sched-ranges { grid-column: 1 / -1; } }
 @media (max-width: 640px) { .slot-days { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* A white card behind a page's own cards, like the list pages. The cards inside get a soft tint. */
 .panel.page-card { padding: 18px; }
+.page-card-next { margin-top: 16px; }
+.page-card > .cp-sub:first-child { margin-top: 0; }
 .page-card .fu-col, .page-card .form-card { background: var(--paper, #faf7f8); }
 
 /* Follow-up call log: one line per call, newest last. */
