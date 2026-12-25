@@ -25,7 +25,7 @@ class ClientImport
         'birthday' => 'birth_date', 'notes' => 'notes', 'photo' => 'photo_url', 'labels' => 'labels',
         'phone 1 - label' => 'phone_type', 'phone 1 - value' => 'phone', 'phone 2 - label' => 'phone_2_type', 'phone 2 - value' => 'phone_2',
         'e-mail 1 - value' => 'email', 'email 1 - value' => 'email', 'address 1 - formatted' => 'address',
-        'name' => 'name', 'full name' => 'name', 'phone' => 'phone', 'email' => 'email', 'address' => 'address',
+        'name' => 'name', 'full name' => 'name', 'phone' => 'phone', 'phone 2' => 'phone_2', 'email' => 'email', 'address' => 'address',
     ];
 
     /** Fields kept in a text column; every other one holds 255 characters. */
@@ -39,7 +39,32 @@ class ClientImport
     ];
 
     /** Reads the sheet and keeps its rows aside. Nothing is added to the client list yet. */
-    public function stage(UploadedFile $file, User $user): int
+    public function stage(UploadedFile $file, ?User $user): int
+    {
+        ['columns' => $columns, 'rows' => $rows] = $this->preview($file);
+
+        return DB::transaction(function () use ($file, $user, $columns, $rows): int {
+            $id = DB::table('client_imports')->insertGetId([
+                'user_id' => $user?->id, 'file_name' => mb_substr($file->getClientOriginalName(), 0, 255), 'status' => 'waiting',
+                'columns' => json_encode($columns), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            foreach (array_chunk($rows, 500) as $chunk) {
+                DB::table('client_import_rows')->insert(array_map(fn (array $row): array => [
+                    'client_import_id' => $id, 'line' => $row['line'], 'data' => json_encode($row['data'], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'state' => $row['state'], 'note' => $row['note'] ?: null,
+                ], $chunk));
+            }
+
+            return $id;
+        });
+    }
+
+    /**
+     * Reads the sheet and says, for every row, whether it is new, already a client or not usable. Saves nothing.
+     *
+     * @return array{columns: list<array{heading: string, field: ?string}>, rows: list<array{line: int, data: array<string, string>, state: string, note: string}>}
+     */
+    public function preview(UploadedFile $file): array
     {
         [$headings, $lines] = $this->read($file);
         $columns = array_map(fn (string $heading): array => ['heading' => $heading, 'field' => self::HEADINGS[mb_strtolower($heading)] ?? null], $headings);
@@ -55,22 +80,8 @@ class ClientImport
         if (! $rows) {
             throw ValidationException::withMessages(['file' => 'The sheet has headings but no clients under them.']);
         }
-        $rows = $this->sort($rows);
 
-        return DB::transaction(function () use ($file, $user, $columns, $rows): int {
-            $id = DB::table('client_imports')->insertGetId([
-                'user_id' => $user->id, 'file_name' => mb_substr($file->getClientOriginalName(), 0, 255), 'status' => 'waiting',
-                'columns' => json_encode($columns), 'created_at' => now(), 'updated_at' => now(),
-            ]);
-            foreach (array_chunk($rows, 500) as $chunk) {
-                DB::table('client_import_rows')->insert(array_map(fn (array $row): array => [
-                    'client_import_id' => $id, 'line' => $row['line'], 'data' => json_encode($row['data'], JSON_INVALID_UTF8_SUBSTITUTE),
-                    'state' => $row['state'], 'note' => $row['note'] ?: null,
-                ], $chunk));
-            }
-
-            return $id;
-        });
+        return ['columns' => $columns, 'rows' => $this->sort($rows)];
     }
 
     /**

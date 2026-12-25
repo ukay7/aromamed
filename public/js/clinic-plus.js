@@ -265,7 +265,9 @@
         const visitSplit = a?.counts ? `<span class="cp-chip" title="Visits on the website account, not counting cancelled ones">${k.icon('calendar-check')} ${a.counts.own} own ${a.counts.own === 1 ? 'visit' : 'visits'} · ${a.counts.others} booked for others</span>` : '';
         const bookers = (data.booked_by || []).filter(b => !a || a.own || b.id !== a.owner?.id);
         const bookedBy = bookers.length && (!a || a.own) ? `<span class="cp-chip" title="Someone booked a visit for this client in their online order">${k.icon('user-friends')} Booked online by ${bookers.map(b => `<button class="link-button" data-client="${b.id}">${k.esc(b.name)}</button>`).join(', ')}</span>` : '';
-        const account = !a ? `<span class="cp-chip">No online account</span>${bookedBy}`
+        const noEmail = !c.email && !a?.own;
+        const askEmail = noEmail ? `<span class="cp-chip is-warn">${k.icon('envelope')} No email · can’t log in — ask for it</span>${data.can.edit ? '<button class="btn btn-light btn-sm" data-cp-edit="email">Add email</button>' : ''}` : '';
+        const account = !a ? `${noEmail ? '' : '<span class="cp-chip">No online account</span>'}${bookedBy}`
             : !a.own ? `<span class="cp-chip" title="Booked on the website from someone else’s account">${k.icon('user-friends')} Booked online by ${a.owner ? `<button class="link-button" data-client="${a.owner.id}">${k.esc(a.name)}</button>` : k.esc(a.name)} · ${k.esc(a.email)}</span>`
             : `<span class="cp-chip ${a.email_verified_at ? 'is-ok' : 'is-warn'}">${k.icon(a.email_verified_at ? 'check-circle' : 'envelope')} ${a.email_verified_at ? 'Online account · email verified' : a.waiting ? 'Signed up online · email not verified yet' : 'Online account · email not verified'}</span>${!a.email_verified_at && data.can.edit ? '<button class="btn btn-light btn-sm" data-verify-email>Mark email verified</button>' : ''}${visitSplit}${people}${bookedBy}`;
         const quick = [
@@ -281,7 +283,7 @@
                 <span class="avatar client-avatar cp-avatar">${k.esc(c.name.split(' ').map(n => n[0]).slice(0, 2).join(''))}</span>
                 <div class="cp-who"><h1>${k.esc(c.name)}</h1>
                     <p>${c.phone ? `<a href="tel:${k.esc(c.phone)}">${k.icon('phone')} ${k.esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${k.esc(c.email)}">${k.icon('envelope')} ${k.esc(c.email)}</a>` : ''}${c.birth_date ? `<span>${k.icon('birthday-cake')} ${k.esc(day(c.birth_date))}</span>` : ''}</p>
-                    <div class="cp-account">${account}</div></div>
+                    <div class="cp-account">${askEmail}${account}</div></div>
                 <div class="cp-quick">${quick}</div>
             </header>
             ${c.alerts ? `<div class="cp-alert" role="note">${k.icon('exclamation-triangle')}<span><strong>Allergies & alerts</strong>${k.esc(c.alerts)}</span></div>` : ''}
@@ -663,7 +665,7 @@
             if (data.cpPhoto !== undefined) { await k.editRecord('photos', {}, {client_id: c.id}); return true; }
             if (data.cpInvoice !== undefined) { await k.invoiceForm({client_id: c.id}); return true; }
             if (data.cpFollow !== undefined) { await k.editRecord('follow_ups', {}, {client_id: c.id, status: 'open'}); return true; }
-            if (data.cpEdit !== undefined) { await k.editRecord('clients', c); return true; }
+            if (data.cpEdit !== undefined) { await k.editRecord('clients', c); if (data.cpEdit === 'email') document.querySelector('#field-email')?.focus(); return true; }
         }
         if (pages[k.current()]?.click) return pages[k.current()].click(target);
 

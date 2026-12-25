@@ -40,6 +40,9 @@
                             @if ($deskClient && filled($deskClient['alerts']))
                                 <p class="bk-alert" title="Allergies and alerts on this client’s file">@include('partials.booking-icon', ['name' => 'shield']) <span>{{ $deskClient['alerts'] }}</span></p>
                             @endif
+                            @if ($deskClient && blank($deskClient['email']))
+                                <p class="bk-alert" title="No email on this client’s file, so they cannot log in">@include('partials.booking-icon', ['name' => 'mail']) <span>No email · can’t log in. <a href="{{ url('/admin/clients/'.$deskClient['id']) }}">Add it</a></span></p>
+                            @endif
                         @else
                         <h1 id="bk-title">Book your <em>visit</em></h1>
                         <p>@include('partials.booking-icon', ['name' => 'pin']) {{ $branch->name }} · {{ $branch->location }}</p>

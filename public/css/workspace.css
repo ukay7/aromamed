@@ -511,6 +511,7 @@ a.metric:hover { background: var(--theme-soft); color: var(--ink); }
 .cp-chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 11px; border-radius: 99px; background: #eef1ee; color: var(--muted); font-size: .78rem; font-weight: 700; }
 .cp-chip.is-ok { background: #e6f2ea; color: #2f6b48; }
 .cp-chip.is-warn { background: #faf0de; color: #845a14; }
+.no-email { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 7px; border-radius: 99px; background: #faf0de; color: #845a14; font-size: .68rem; vertical-align: middle; }
 .cp-quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .cp-alert { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 18px; padding: 14px 18px; border-radius: 14px; background: #fbeceb; color: #7f2c22; }
 .cp-alert strong { display: block; }
