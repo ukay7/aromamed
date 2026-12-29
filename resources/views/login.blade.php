@@ -76,7 +76,7 @@
         <footer>
             <span>© {{ date('Y') }} {{ $brandCard['name'] }}</span>
             <a href="/account/login">Are you a client? <b>Client sign in</b></a>
-            <a href="/">Here for a treatment? <b>Book a visit</b></a>
+            <a href="/book">Here for a treatment? <b>Book a visit</b></a>
         </footer>
     </main>
     <script src="{{ asset('js/login.js') }}?v={{ filemtime(public_path('js/login.js')) }}" defer></script>

@@ -172,10 +172,18 @@ final class SiteCatalog
             ?? DB::table('branches')->where('active', true)->orderBy('id')->first(['id', 'name', 'slug', 'location']);
     }
 
-    /** Where "Book now" goes: straight to the booking page when one location takes bookings, else the list of locations. */
+    /** Whether the website's own pages (home, about, treatments, shop, contact) are open. Booking, the cart and accounts always are. */
+    public function websiteOpen(): bool
+    {
+        return (bool) config('clinic.website');
+    }
+
+    /** Where "Book now" goes: straight to the booking page when there is one place to book, else the list of locations. */
     public function bookUrl(): string
     {
-        return $this->locations()->count() === 1 ? $this->locations()->first()->book_url : url('/').'/#locations';
+        $place = $this->onlyPlace();
+
+        return $place ? url('/book/'.$place->slug) : url('/').'/#locations';
     }
 
     /**
@@ -193,7 +201,7 @@ final class SiteCatalog
             $count += $items;
             $filled ??= $items > 0 ? $branch->slug : null;
         }
-        $slug = $filled ?? ($this->locations()->count() === 1 ? $this->locations()->first()->slug : null);
+        $slug = $filled ?? $this->onlyPlace()?->slug;
 
         return ['count' => $count, 'url' => $slug ? url('/book/'.$slug.'/cart') : url('/').'/#locations'];
     }
@@ -204,8 +212,11 @@ final class SiteCatalog
      * The website's own pages speak for the main location. A booking, cart or account page gives its own
      * location, so the phone, the hours, the cart and the policy pages are that location's.
      *
+     * While the website's own pages are closed, "website" is false: the menu is empty and the logo leads to
+     * the booking page, so nothing on a booking, cart or account page takes a visitor to the closed pages.
+     *
      * @param  object{id: int, slug: string}|null  $branch
-     * @return array{brand: array<string, mixed>, theme: array<string, string>, bookUrl: string, cart: array{count: int, url: string}, hours: list<array{days: string, hours: string, open: bool}>, directions: ?string, hasShop: bool, nav: list<array{0: string, 1: string, 2: string}>, accountLink: array{url: string, label: string}, giftUrl: string, pages: Collection<int, object>}
+     * @return array{brand: array<string, mixed>, theme: array<string, string>, website: bool, homeUrl: string, bookUrl: string, cart: array{count: int, url: string}, hours: list<array{days: string, hours: string, open: bool}>, directions: ?string, hasShop: bool, nav: list<array{0: string, 1: string, 2: string}>, accountLink: array{url: string, label: string}, giftUrl: string, pages: Collection<int, object>}
      */
     public function chrome(?object $branch = null): array
     {
@@ -215,27 +226,30 @@ final class SiteCatalog
         $bookUrl = $branch ? url('/book/'.$branch->slug) : $this->bookUrl();
         $signedIn = auth('customer')->check();
         $hasShop = $this->products()->isNotEmpty();
+        $website = $this->websiteOpen();
 
         return [
             'brand' => $brand,
             'theme' => $this->theme($placeId),
+            'website' => $website,
+            'homeUrl' => $website ? url('/') : $bookUrl,
             'bookUrl' => $bookUrl,
             'cart' => $branch ? ['count' => $this->inCart($placeId), 'url' => $bookUrl.'/cart'] : $this->cart(),
             'hours' => $this->hours($placeId),
             'directions' => SiteContent::directions($placeId, $brand),
             'hasShop' => $hasShop,
-            'nav' => array_values(array_filter([
+            'nav' => $website ? array_values(array_filter([
                 ['home', url('/'), 'Home'],
                 ['about', url('/about'), 'About us'],
                 ['treatments', url('/treatments'), 'Treatments'],
                 $hasShop ? ['shop', url('/shop'), 'Shop'] : null,
                 ['contact', url('/contact'), 'Contact'],
-            ])),
+            ])) : [],
             'accountLink' => [
                 'url' => url($signedIn ? '/account' : '/account/login'.($branch ? '?branch='.$branch->slug : '')),
                 'label' => $signedIn ? 'My account' : 'Sign in',
             ],
-            'giftUrl' => $branch || $this->locations()->count() === 1 ? $bookUrl.'#gift' : url('/').'/#locations',
+            'giftUrl' => $branch || $this->onlyPlace() ? $bookUrl.'#gift' : url('/').'/#locations',
             'pages' => $this->pages($place),
         ];
     }
@@ -384,6 +398,19 @@ final class SiteCatalog
     private function mainId(): ?int
     {
         return $this->main()?->id ? (int) $this->main()->id : null;
+    }
+
+    /**
+     * The one place a visitor books at: the only location taking bookings. While the website's own pages are
+     * closed there is no list of locations to choose from, so the main location stands in for it.
+     */
+    private function onlyPlace(): ?object
+    {
+        if ($this->locations()->count() === 1) {
+            return $this->locations()->first();
+        }
+
+        return $this->websiteOpen() ? null : $this->main();
     }
 
     /** How many things the visitor has in one location's cart. */

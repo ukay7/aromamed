@@ -1,11 +1,12 @@
 {{--
     The foot of every public page: the clinic in a line, the pages, where to find it with its hours, and how
     to reach it. Shown by the website's own pages and by the booking, cart and account pages.
+    While the website's own pages are closed ($website is false) the "Explore" list of pages is left out.
     Needs what SiteCatalog::chrome() gives. $top is where "Back to top" leads, the page's main part unless told.
 --}}
 <footer class="site-foot">
     <div class="wrap">
-        <div class="footer-main">
+        <div @class(['footer-main', 'footer-main--booking' => ! $website])>
             <div>
                 @include('site.partials.wordmark')
                 <p>{{ $brand['tagline'] ?: 'Laser, skin and body care.' }}<br>Book online, pay at the clinic.</p>
@@ -20,16 +21,18 @@
                     </div>
                 @endif
             </div>
-            <div>
-                <h3>Explore</h3>
-                <a href="{{ url('/about') }}">About us</a>
-                <a href="{{ url('/treatments') }}">Treatments &amp; prices</a>
-                <a href="{{ url('/treatments') }}#packages">Packages</a>
-                <a href="{{ $giftUrl }}">Gift cards</a>
-                @if ($hasShop)<a href="{{ url('/shop') }}">Shop</a>@endif
-                <a href="{{ url('/contact') }}">Contact</a>
-                <a href="{{ $accountLink['url'] }}">{{ $accountLink['label'] }}</a>
-            </div>
+            @if ($website)
+                <div>
+                    <h3>Explore</h3>
+                    <a href="{{ url('/about') }}">About us</a>
+                    <a href="{{ url('/treatments') }}">Treatments &amp; prices</a>
+                    <a href="{{ url('/treatments') }}#packages">Packages</a>
+                    <a href="{{ $giftUrl }}">Gift cards</a>
+                    @if ($hasShop)<a href="{{ url('/shop') }}">Shop</a>@endif
+                    <a href="{{ url('/contact') }}">Contact</a>
+                    <a href="{{ $accountLink['url'] }}">{{ $accountLink['label'] }}</a>
+                </div>
+            @endif
             <div>
                 <h3>Visit us</h3>
                 @if ($brand['address'])

@@ -97,4 +97,9 @@ if (! env('CLINIC_ROOMS_AND_DEVICES', false)) {
 // Branches themselves keep working, so a clinic that already has several is not affected.
 $config['add_branches'] = (bool) env('CLINIC_ADD_BRANCHES', false);
 
+// Only booking is public for now: the website's own pages (home, about, treatments, shop, contact) stay closed
+// unless CLINIC_WEBSITE=true is set in .env. While they are closed, the links to them are hidden on the booking,
+// cart and account pages, and a visitor who asks for one of them is taken to the booking page.
+$config['website'] = (bool) env('CLINIC_WEBSITE', false);
+
 return $config;

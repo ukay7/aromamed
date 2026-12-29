@@ -117,6 +117,43 @@
     .wordmark > span { font-size: 22px; }
 }
 
+/* ---------- Booking only ----------
+   While the website's own pages are closed, the header has no menu and the footer no "Explore" list. With no
+   menu to open, "Book now" stays in the header at every width, and the footer's three parts share the row. */
+.footer-main--booking { grid-template-columns: 1.15fr 1fr 1.15fr; }
+.site-header--booking .nav-cta { flex: none; white-space: nowrap; }
+
+@media (max-width: 1199px) {
+    .site-header--booking .nav-cta { display: inline-flex !important; }
+}
+
+@media (max-width: 991px) {
+    .footer-main--booking { grid-template-columns: repeat(2, 1fr); }
+    .footer-main.footer-main--booking > div:first-child { grid-column: 1 / -1; }
+    .footer-main.footer-main--booking > div:last-child { grid-column: auto; }
+}
+
+@media (max-width: 575px) {
+    .site-header--booking .nav-cta { margin-left: 2px; padding: 9px 16px; font-size: 13px !important; }
+    .site-header--booking .nav-cta > span { display: none; }
+    .footer-main--booking { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 400px) {
+    .site-header--booking .nav-inner { gap: 10px; }
+}
+
+/* The narrowest phones: the logo, both icons and "Book now" still share one row. */
+@media (max-width: 359px) {
+    .site-header--booking .nav-inner { gap: 8px; }
+    .site-header--booking .wordmark { gap: 6px; }
+    .site-header--booking .wordmark > span { font-size: 20px; }
+    .site-header--booking .wordmark .brand-logo { width: 28px; }
+    .site-header--booking .nav-actions { gap: 4px; }
+    .site-header--booking .nav-icon { width: 36px; height: 36px; font-size: 15px; }
+    .site-header--booking .nav-cta { margin-left: 0; padding: 8px 11px; font-size: 12px !important; }
+}
+
 /* ---------- On the booking, cart and account pages ----------
    These pages (body.portal) have their own stylesheet in place of the template's. What the template gives
    the header and the footer for free is given here instead, at the template's own low weight, so every

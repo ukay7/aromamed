@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\{BillingController, DocumentController, InsightsController, ModuleController, WorkspaceController, WorkflowController, PublicSiteController};
 use App\Http\Middleware\ClinicSession;
+use App\Http\Middleware\WebsiteOpen;
 use App\Http\Controllers\BookingProfileController;
 use App\Http\Controllers\ClientCareController;
 use App\Http\Controllers\ClientImportController;
@@ -24,13 +25,15 @@ Route::get('/login', fn () => view('login'))->middleware('guest')->name('login')
 Route::post('/login', [WorkspaceController::class, 'login'])->middleware(['guest', 'throttle:6,1']);
 Route::post('/logout', [WorkspaceController::class, 'logout'])->middleware('auth');
 Route::middleware(ClinicSession::class)->group(function (): void {
-    Route::get('/', [SiteController::class, 'home']);
+    Route::middleware(WebsiteOpen::class)->group(function (): void {
+        Route::get('/', [SiteController::class, 'home']);
+        Route::get('/about', [SiteController::class, 'about']);
+        Route::get('/treatments', [SiteController::class, 'treatments']);
+        Route::get('/shop', [SiteController::class, 'shop']);
+        Route::get('/contact', [SiteController::class, 'contact']);
+        Route::post('/contact', [SiteController::class, 'send'])->middleware('throttle:5,1');
+    });
     Route::get('/book', [SiteController::class, 'book']);
-    Route::get('/about', [SiteController::class, 'about']);
-    Route::get('/treatments', [SiteController::class, 'treatments']);
-    Route::get('/shop', [SiteController::class, 'shop']);
-    Route::get('/contact', [SiteController::class, 'contact']);
-    Route::post('/contact', [SiteController::class, 'send'])->middleware('throttle:5,1');
     Route::get('/book/{branchSlug}', [PublicSiteController::class, 'index']);
     Route::get('/book/{branchSlug}/slots', PublicAvailabilityController::class)->middleware('throttle:60,1,public-slots');
     Route::post('/book/{branchSlug}', [PublicSiteController::class, 'book'])->middleware('throttle:10,1');
