@@ -282,7 +282,7 @@
             <header class="cp-head">
                 <span class="avatar client-avatar cp-avatar">${k.esc(c.name.split(' ').map(n => n[0]).slice(0, 2).join(''))}</span>
                 <div class="cp-who"><h1>${k.esc(c.name)}</h1>
-                    <p>${c.phone ? `<a href="tel:${k.esc(c.phone)}">${k.icon('phone')} ${k.esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${k.esc(c.email)}">${k.icon('envelope')} ${k.esc(c.email)}</a>` : ''}${c.birth_date ? `<span>${k.icon('birthday-cake')} ${k.esc(day(c.birth_date))}</span>` : ''}</p>
+                    <p>${c.client_number ? `<span>${k.icon('id-card')} Client no. ${k.esc(c.client_number)}</span>` : ''}${c.phone ? `<a href="tel:${k.esc(c.phone)}">${k.icon('phone')} ${k.esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${k.esc(c.email)}">${k.icon('envelope')} ${k.esc(c.email)}</a>` : ''}${c.birth_date ? `<span>${k.icon('birthday-cake')} ${k.esc(day(c.birth_date))}</span>` : ''}</p>
                     <div class="cp-account">${askEmail}${account}</div></div>
                 <div class="cp-quick">${quick}</div>
             </header>

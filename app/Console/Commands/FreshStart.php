@@ -66,6 +66,7 @@ class FreshStart extends Command
         if ($files) {
             $this->line("Client photos on the disk: {$files}. ".($this->option('delete-files') ? 'They are deleted too.' : 'They stay; add --delete-files to remove them too.'));
         }
+        $this->line('Client numbers start again at '.config('clinic.first_client_number').'.');
         if (! $this->option('force')) {
             $this->warn('Preview only. Nothing was deleted. Back up the database, then run again with --force.');
 
@@ -80,6 +81,9 @@ class FreshStart extends Command
             }
             foreach ($tables as $table) {
                 DB::table($table)->delete();
+            }
+            if (Schema::hasTable('client_number_counter')) {
+                DB::table('client_number_counter')->delete();
             }
             DB::table('campaigns')->where('status', 'prepared')->update(['status' => 'draft']);
         });

@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Services\BranchProvisioner;
+use App\Services\ClientNumbers;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\{DB, Hash};
 
@@ -17,6 +18,7 @@ class FranchiseSeeder extends Seeder
             $branch=app(BranchProvisioner::class)->create($org,['name'=>'Mississauga','slug'=>'aroma-mississauga','location'=>'Mississauga, Ontario','currency'=>'CAD','timezone'=>'America/Toronto']);
             $insert=static fn (string $table,array $data): int => DB::table($table)->insertGetId($data+['branch_id'=>$branch,'created_at'=>now(),'updated_at'=>now()]);
             $client=$insert('clients',['name'=>'Sample Branch Two Client','email'=>'branch-two@example.test','status'=>'active','marketing_consent'=>false]);
+            app(ClientNumbers::class)->fillMissing();
             $category=$insert('service_categories',['name'=>'Skin & wellness','color'=>'#739d92']);
             $staff=$insert('staff',['name'=>'Sample Dr. Sarah Ahmed','specialty'=>'Skin practitioner','starts_at'=>'09:00','ends_at'=>'18:00','working_days'=>json_encode(['1','2','3','4','5','6']),'color'=>'#739d92','status'=>'active']);
             $service=$insert('services',['name'=>'Skin consultation','category_id'=>$category,'description'=>'Sample consultation at the second branch','duration'=>30,'buffer'=>10,'price_cents'=>8500,'status'=>'active']);

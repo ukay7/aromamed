@@ -56,8 +56,8 @@ class CustomerAccounts
             ->when($branchSlug, fn ($query, string $slug) => $query->orderByRaw('slug = ? desc', [$slug]))->orderBy('id')->value('id');
         if ($branch) {
             DB::table('clients')->insert([
-                'branch_id' => $branch, 'name' => $account->name, 'email' => $account->email, 'phone' => $account->phone, 'status' => 'active',
-                'customer_account_id' => $account->id, 'created_at' => now(), 'updated_at' => now(),
+                'branch_id' => $branch, 'client_number' => app(ClientNumbers::class)->take(), 'name' => $account->name, 'email' => $account->email,
+                'phone' => $account->phone, 'status' => 'active', 'customer_account_id' => $account->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
     }

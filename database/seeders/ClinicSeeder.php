@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Services\ClientNumbers;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\{DB, Hash};
 
@@ -49,6 +50,7 @@ class ClinicSeeder extends Seeder
             $insert('menu_items', ['label' => 'Clinic settings', 'module' => 'settings', 'parent_id' => $groups['Manage'], 'icon' => 'cog', 'sort_order' => 200]);
             $names = ['Maya Bennett','Olivia Chen','Sofia Laurent','Amelia Parker','Noah Williams','Isabella Patel','Ethan Brooks','Ava Thompson'];
             foreach ($names as $i => $name) { $insert('clients', ['name' => $name, 'email' => 'sample'.($i + 1).'@example.test', 'phone' => '+1 416 555 01'.str_pad((string) $i, 2, '0', STR_PAD_LEFT), 'birth_date' => '1993-'.today()->format('m').'-15', 'alerts' => $i === 0 ? 'Sample alert: adhesive sensitivity' : null, 'notes' => 'Synthetic preview client', 'marketing_consent' => $i % 2 === 0, 'status' => 'active']); }
+            app(ClientNumbers::class)->fillMissing();
             foreach ([['Skin & aesthetics','#857299'],['Hair & styling','#c7936f'],['Spa & wellness','#71998b']] as [$name, $color]) { $insert('service_categories', compact('name', 'color')); }
             foreach ([['Emma Wilson','Skin specialist','#8c769e'],['Isabella Rose','Aesthetic practitioner','#6c978b'],['Lily Morgan','Hair & beauty','#c99570']] as [$name, $specialty, $color]) { $insert('staff', ['name' => $name, 'specialty' => $specialty, 'color' => $color, 'starts_at' => '09:00', 'ends_at' => '19:00', 'break_start' => '13:00', 'break_end' => '14:00', 'working_days' => json_encode(['1','2','3','4','5','6']), 'status' => 'active']); }
             $serviceData = [['HydraFacial',1,60,18500,true],['Skin consultation',1,30,7500,false],['Exosome consultation',1,45,12000,true],['Microdermabrasion',1,45,14500,true],['Signature haircut',2,45,6500,false],['Hair color & finish',2,90,16000,false],['Relaxation massage',3,60,11000,false],['Signature facial',3,60,13500,true]];

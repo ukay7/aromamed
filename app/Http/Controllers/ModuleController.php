@@ -73,6 +73,7 @@ class ModuleController extends Controller
             $fields = array_keys(array_filter($definition['fields'], fn ($f) => in_array($f['type'], ['text', 'email', 'textarea', 'select'], true)));
             if ($fields) { $query->where(function ($q) use ($fields, $search, $module): void {
                 foreach ($fields as $field) { $q->orWhere($field, 'like', '%'.$search.'%'); }
+                if ($module === 'clients') { $q->orWhere('client_number', 'like', '%'.$search.'%'); }
                 if ($module === 'appointments') { $this->matchVisit($q, $search); }
             }); }
             if ($module === 'invoices') {

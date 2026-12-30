@@ -102,4 +102,8 @@ $config['add_branches'] = (bool) env('CLINIC_ADD_BRANCHES', false);
 // cart and account pages, and a visitor who asks for one of them is taken to the booking page.
 $config['website'] = (bool) env('CLINIC_WEBSITE', false);
 
+// Every client gets a client number of their own. The first client gets this one and each new client the next:
+// 2700001, 2700002, 2700003. App\Services\ClientNumbers hands them out.
+$config['first_client_number'] = 2700001;
+
 return $config;

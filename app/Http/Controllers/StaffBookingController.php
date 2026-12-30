@@ -246,7 +246,8 @@ class StaffBookingController extends Controller
 
     /**
      * Up to 500 active clients for the picker, each as "Name · phone". A number typed without spaces or
-     * dashes still finds its client. The client being booked stays in the list whatever was searched.
+     * dashes still finds its client, and so does a client number. The client being booked stays in the list
+     * whatever was searched.
      *
      * @return list<array{id: int, label: string}>
      */
@@ -256,7 +257,7 @@ class StaffBookingController extends Controller
         $label = fn (object $client): array => ['id' => (int) $client->id, 'label' => $client->name.(filled($client->phone) ? ' · '.$client->phone : (filled($client->email) ? ' · '.$client->email : ''))];
         $found = BranchDB::table('clients')->where('status', 'active')
             ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $match) use ($search, $digits): void {
-                $match->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%');
+                $match->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%')->orWhere('client_number', 'like', '%'.$search.'%');
                 if (strlen($digits) >= 3) {
                     $match->orWhereRaw("regexp_replace(coalesce(phone, ''), '[^0-9]', '') like ?", ['%'.$digits.'%']);
                 }
