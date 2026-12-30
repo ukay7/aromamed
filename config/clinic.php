@@ -106,4 +106,9 @@ $config['website'] = (bool) env('CLINIC_WEBSITE', false);
 // 2700001, 2700002, 2700003. App\Services\ClientNumbers hands them out.
 $config['first_client_number'] = 2700001;
 
+// Codes for a client's online account (to sign up, or to choose a new password) go out by email. A server with
+// no email service yet (MAIL_MAILER=log) cannot deliver them, so there the clinic stands in for the code:
+// see App\Services\CustomerAccounts. CLINIC_EMAIL_CODES=true or false overrides this.
+$config['email_codes'] = (bool) env('CLINIC_EMAIL_CODES', env('MAIL_MAILER', 'log') !== 'log');
+
 return $config;

@@ -60,25 +60,41 @@ class CustomerAccountController extends Controller
         $this->accounts->addToClinic($account, session('account.branch'));
         Auth::guard('customer')->login($account);
         $request->session()->regenerate();
+        if (! $this->accounts->codesByEmail()) {
+            return redirect('/account/verify');
+        }
 
         return redirect('/account/verify')->with('account_code', $this->accounts->sendCode($account, 'verify'));
     }
 
+    /**
+     * The step between signing up and using the account. With an email service it asks for the emailed code.
+     * Without one, a person who is new to the clinic goes straight through, and a person the clinic already
+     * has records for is asked to wait until staff confirm them.
+     */
     public function showVerify(): View|RedirectResponse
     {
         $account = Auth::guard('customer')->user();
         if (! $account) {
             return redirect('/account/login');
         }
+        $byEmail = $this->accounts->codesByEmail();
+        if (! $account->isVerified() && ! $byEmail && $this->accounts->isNewToTheClinic($account)) {
+            $this->accounts->confirm($account);
+            session()->flash('account_success', 'Your account is ready. Welcome!');
+        }
         if ($account->isVerified()) {
             return redirect(session()->pull('account.intended', '/account'));
         }
 
-        return $this->screen('verify', ['email' => $account->email]);
+        return $this->screen($byEmail ? 'verify' : 'waiting', ['email' => $account->email]);
     }
 
     public function verify(Request $request): RedirectResponse
     {
+        if (! $this->accounts->codesByEmail()) {
+            return redirect('/account/verify');
+        }
         $data = $request->validate(['code' => 'required|string|max:12']);
         $account = Auth::guard('customer')->user();
         $this->accounts->verify($account, $data['code']);
@@ -88,6 +104,9 @@ class CustomerAccountController extends Controller
 
     public function resend(): RedirectResponse
     {
+        if (! $this->accounts->codesByEmail()) {
+            return redirect('/account/verify');
+        }
         $account = Auth::guard('customer')->user();
         $code = $this->accounts->sendCode($account, 'verify');
 
@@ -111,9 +130,12 @@ class CustomerAccountController extends Controller
     public function forgot(Request $request): RedirectResponse
     {
         $data = $request->validate(['email' => 'required|email|max:255']);
+        session(['account.reset_email' => Str::lower($data['email'])]);
+        if (! $this->accounts->codesByEmail()) {
+            return redirect('/account/reset');
+        }
         $account = CustomerAccount::where('organization_id', $this->accounts->organizationFor(session('account.branch')))->where('email', Str::lower($data['email']))->first();
         $code = $account ? $this->accounts->sendCode($account, 'reset') : null;
-        session(['account.reset_email' => Str::lower($data['email'])]);
 
         return redirect('/account/reset')->with('account_note', 'If an account uses that email, a code is on its way.')->with('account_code', $code);
     }
@@ -145,7 +167,7 @@ class CustomerAccountController extends Controller
         $slug = session('account.branch');
         $branch = ($slug ? DB::table('branches')->where('slug', $slug)->where('active', true)->first() : null) ?? DB::table('branches')->where('active', true)->orderBy('id')->first();
 
-        return view('account.auth', $data + ['mode' => $mode, 'branch' => $branch, 'brand' => ClinicBrand::card($branch?->id)]);
+        return view('account.auth', $data + ['mode' => $mode, 'branch' => $branch, 'brand' => ClinicBrand::card($branch?->id), 'byEmail' => $this->accounts->codesByEmail()]);
     }
 
     private function rememberBranch(Request $request): void

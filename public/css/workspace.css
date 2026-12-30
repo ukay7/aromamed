@@ -790,7 +790,10 @@ a.metric:hover { background: var(--theme-soft); color: var(--ink); }
 .sheet-result.is-new { background: var(--theme-soft); color: var(--sage); }
 .sheet-result.is-duplicate { background: #faf2e2; color: #8a6a2f; }
 .sheet-result.is-problem { background: #f9ece8; color: #a55443; }
-.sheet-waiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-waiting, .accounts-waiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.waiting-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.waiting-list .cp-chip { margin-top: 6px; }
+.account-code { margin: 6px 0 18px; padding: 16px; border-radius: 14px; background: #eef1ee; color: var(--ink); font-size: 2.2rem; font-weight: 800; letter-spacing: .32em; text-align: center; font-variant-numeric: tabular-nums; }
 .page-heading .heading-actions { flex-wrap: wrap; justify-content: flex-end; }
 
 /* A form's extra fields, folded away until they are wanted. */

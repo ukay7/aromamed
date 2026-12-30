@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\{BillingController, DocumentController, InsightsController, ModuleController, WorkspaceController, WorkflowController, PublicSiteController};
 use App\Http\Middleware\ClinicSession;
+use App\Http\Middleware\CurrentCustomerPassword;
 use App\Http\Middleware\WebsiteOpen;
 use App\Http\Controllers\BookingProfileController;
 use App\Http\Controllers\ClientCareController;
@@ -24,7 +25,7 @@ Route::get('/media/branches/{branch}/{folder}/{file}', MediaController::class)
 Route::get('/login', fn () => view('login'))->middleware('guest')->name('login');
 Route::post('/login', [WorkspaceController::class, 'login'])->middleware(['guest', 'throttle:6,1']);
 Route::post('/logout', [WorkspaceController::class, 'logout'])->middleware('auth');
-Route::middleware(ClinicSession::class)->group(function (): void {
+Route::middleware([ClinicSession::class, CurrentCustomerPassword::class])->group(function (): void {
     Route::middleware(WebsiteOpen::class)->group(function (): void {
         Route::get('/', [SiteController::class, 'home']);
         Route::get('/about', [SiteController::class, 'about']);
@@ -145,6 +146,10 @@ Route::middleware(ClinicSession::class)->group(function (): void {
             Route::get('clients/{id}/profile', [ModuleController::class, 'client'])->whereNumber('id');
             Route::get('clients/{id}/overview', [ClientCareController::class, 'overview'])->whereNumber('id');
             Route::post('clients/{id}/verify-email', [ClientCareController::class, 'verifyEmail'])->whereNumber('id');
+            Route::post('clients/{id}/account-code', [ClientCareController::class, 'accountCode'])->whereNumber('id');
+            Route::get('client-accounts/waiting', [ClientCareController::class, 'waitingAccounts']);
+            Route::post('client-accounts/{id}/confirm', [ClientCareController::class, 'confirmAccount'])->whereNumber('id');
+            Route::delete('client-accounts/{id}', [ClientCareController::class, 'removeAccount'])->whereNumber('id');
             Route::get('follow-ups/calendar', [ClientCareController::class, 'calendar']);
             Route::get('follow-ups/{id}', [ClientCareController::class, 'followUp'])->whereNumber('id');
             Route::put('follow-ups/{id}', [ClientCareController::class, 'updateFollowUp'])->whereNumber('id');

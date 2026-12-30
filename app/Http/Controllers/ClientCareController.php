@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CustomerAccount;
 use App\Services\BookingDocuments;
+use App\Services\BranchContext;
 use App\Services\BranchDB as DB;
 use App\Services\ClinicAccess;
+use App\Services\CustomerAccounts;
 use App\Services\FollowUps;
 use App\Services\FormSchema;
 use Carbon\CarbonImmutable;
@@ -54,12 +57,14 @@ class ClientCareController extends Controller
             ->where('follow_ups.client_id', $id)->orderByDesc('follow_ups.due_on')->get(['follow_ups.*', 'services.name as service', 'users.name as assigned']);
         $packages = DB::table('client_packages')->join('packages', 'packages.id', '=', 'client_packages.package_id')->where('client_packages.client_id', $id)
             ->orderByDesc('client_packages.id')->get(['client_packages.*', 'packages.name', 'packages.service_id']);
+        $byEmail = app(CustomerAccounts::class)->codesByEmail();
         $result = [
-            'client' => $client, 'account' => $account, 'booked_by' => $bookedBy,
+            'client' => $client, 'account' => $account, 'booked_by' => $bookedBy, 'codes_by_email' => $byEmail,
             'can' => [
                 'edit' => $user->allowed('clients.edit'), 'book' => $user->allowed('appointments.create'), 'invoice' => $user->allowed('invoices.create'),
                 'forms' => $user->allowed('form_templates.create'), 'photos' => $user->allowed('photos.create'), 'records' => $user->allowed('treatment_records.create'),
                 'follow_ups' => $user->allowed('follow_ups.create'),
+                'account_code' => $user->allowed('clients.edit') && ! $byEmail,
             ],
         ];
         $result['visits'] = $visits->map(fn (object $visit): array => [
@@ -107,18 +112,86 @@ class ClientCareController extends Controller
     }
 
     /** Staff confirm a client's email when the client cannot reach the code. */
-    public function verifyEmail(Request $request, int $id): JsonResponse
+    public function verifyEmail(Request $request, int $id, CustomerAccounts $accounts): JsonResponse
     {
         $this->access->authorize($request->user(), 'clients', 'edit');
         $client = DB::table('clients')->find($id);
-        $account = $client ? \App\Services\CustomerAccounts::accountForClient($client) : null;
+        $account = $client ? CustomerAccounts::accountForClient($client) : null;
         abort_unless($account, 422, 'This client has no online account yet.');
-        \Illuminate\Support\Facades\DB::table('customer_accounts')->where('id', $account->id)->whereNull('email_verified_at')
-            ->update(['email_verified_at' => now(), 'verification_code' => null, 'updated_at' => now()]);
-        app(\App\Services\CustomerAccounts::class)->link(\App\Models\CustomerAccount::findOrFail($account->id));
+        $accounts->confirm(CustomerAccount::findOrFail($account->id));
         $this->access->audit($request->user(), 'verified email', 'clients', $id);
 
-        return response()->json(['message' => 'Email marked as verified. The client can sign in now.']);
+        return response()->json(['message' => ($accounts->codesByEmail() ? 'Email marked as verified.' : 'Account confirmed.').' The client can sign in now.']);
+    }
+
+    /**
+     * Online sign-ups that wait for the clinic, where no code can reach a client by email: people the clinic
+     * already has records for. Staff confirm them once they are sure who it is.
+     */
+    public function waitingAccounts(Request $request, CustomerAccounts $accounts): JsonResponse
+    {
+        $user = $request->user();
+        $this->access->authorize($user, 'clients');
+        if ($accounts->codesByEmail() || ! $user->allowed('clients.edit')) {
+            return response()->json([]);
+        }
+        $context = app(BranchContext::class);
+        $waiting = [];
+        foreach (CustomerAccount::where('organization_id', $context->organizationId)->whereNull('email_verified_at')->orderByDesc('id')->limit(100)->get() as $account) {
+            $records = $accounts->earlierRecords($account);
+            if ($records->isEmpty()) {
+                continue;
+            }
+            $phone = CustomerAccounts::phoneKey($account->phone);
+            $onFile = $records->map(fn (object $record): ?string => CustomerAccounts::phoneKey($record->phone))->filter();
+            $waiting[] = [
+                'id' => $account->id, 'name' => $account->name, 'email' => $account->email, 'phone' => $account->phone, 'signed_up' => (string) $account->created_at,
+                'client_id' => $records->firstWhere('branch_id', $context->branchId)?->id,
+                'phone_matches' => $onFile->isEmpty() ? null : $onFile->contains($phone),
+            ];
+        }
+
+        return response()->json($waiting);
+    }
+
+    /** Staff confirm a waiting sign-up from the list. It also works for one that has no client record to open yet. */
+    public function confirmAccount(Request $request, int $id, CustomerAccounts $accounts): JsonResponse
+    {
+        $this->access->authorize($request->user(), 'clients', 'edit');
+        $account = CustomerAccount::where('organization_id', app(BranchContext::class)->organizationId)->findOrFail($id);
+        $accounts->confirm($account);
+        $this->access->audit($request->user(), 'confirmed online account', 'customer_accounts', $account->id);
+
+        return response()->json(['message' => $account->name.' can sign in now.']);
+    }
+
+    /** Staff take away a sign-up that was never confirmed, for example when the client says it was not theirs. */
+    public function removeAccount(Request $request, int $id, CustomerAccounts $accounts): JsonResponse
+    {
+        $this->access->authorize($request->user(), 'clients', 'edit');
+        $account = CustomerAccount::where('organization_id', app(BranchContext::class)->organizationId)->findOrFail($id);
+        $accounts->removeSignUp($account);
+        $this->access->audit($request->user(), 'removed online sign-up', 'customer_accounts', $id);
+
+        return response()->json(['message' => 'Sign-up removed. The person can sign up again.']);
+    }
+
+    /**
+     * A code that staff read out to a client who cannot get one by email, so the client can choose a new
+     * password. Only where the server has no email service; with one, the client asks for the code themselves.
+     */
+    public function accountCode(Request $request, int $id, CustomerAccounts $accounts): JsonResponse
+    {
+        $this->access->authorize($request->user(), 'clients', 'edit');
+        abort_if($accounts->codesByEmail(), 422, 'Codes go out by email. The client asks for one under Forgot password.');
+        $client = DB::table('clients')->find($id);
+        $account = $client ? CustomerAccounts::accountForClient($client) : null;
+        abort_unless($account && strtolower((string) $client->email) === strtolower($account->email), 422, 'This client has no online account of their own.');
+        abort_unless($account->email_verified_at, 422, 'This sign-up is not confirmed yet. Confirm it first.');
+        $code = $accounts->codeFromStaff(CustomerAccount::findOrFail($account->id));
+        $this->access->audit($request->user(), 'gave a password code', 'clients', $id);
+
+        return response()->json(['code' => $code, 'email' => $account->email, 'minutes' => CustomerAccounts::CODE_MINUTES]);
     }
 
     /** Open follow-ups between two dates, drawn on the calendar as reminders, not visits. */

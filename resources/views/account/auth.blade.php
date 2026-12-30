@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ ['login' => 'Sign in', 'register' => 'Create your account', 'verify' => 'Verify your email', 'forgot' => 'Forgot password', 'reset' => 'New password'][$mode] }} · {{ $brand['name'] }}</title>
+    <title>{{ ['login' => 'Sign in', 'register' => 'Create your account', 'verify' => 'Verify your email', 'waiting' => 'Confirming your account', 'forgot' => 'Forgot password', 'reset' => 'New password'][$mode] }} · {{ $brand['name'] }}</title>
     <link rel="icon" href="{{ asset('images/brand/aroma-icon-32.png') }}">
     @include('partials.branch-theme')
     @include('partials.booking-assets')
@@ -38,7 +38,7 @@
                 @elseif ($mode === 'register')
                     <p class="eyebrow">{{ $brand['name'] }}</p>
                     <h1 class="display display-sm">Create your <em>account</em></h1>
-                    <p class="lead">We will email you a code to confirm it is you.</p>
+                    <p class="lead">{{ $byEmail ? 'We will email you a code to confirm it is you.' : 'It takes a minute. Then you can book and order right away.' }}</p>
                     <form method="post" action="{{ url('/account/register') }}">
                         @csrf
                         @php($me = session('shop.people.me') ?? [])
@@ -65,21 +65,32 @@
                     </form>
                     <form method="post" action="{{ url('/account/verify/resend') }}" class="auth-switch">@csrf No email? Check spam, or <button class="link">send a new code</button></form>
                     <form method="post" action="{{ url('/account/logout') }}" class="auth-switch">@csrf <button class="link">Use a different email</button></form>
+                @elseif ($mode === 'waiting')
+                    <p class="eyebrow">One last step</p>
+                    <h1 class="display display-sm">We will <em>confirm</em> your account</h1>
+                    <p class="lead">Our team checks it is you before <strong>{{ $email }}</strong> can be used here. @if ($brand['phone'])Call us at <a href="{{ $brand['phone_link'] }}">{{ $brand['phone'] }}</a>@else Call the clinic @endif or ask at the front desk, and we will switch it on.</p>
+                    <a class="btn btn-brand btn-lg btn-block" href="{{ url('/account/verify') }}">I have been confirmed @include('partials.booking-icon', ['name' => 'arrow-right'])</a>
+                    <form method="post" action="{{ url('/account/logout') }}" class="auth-switch">@csrf <button class="link">Use a different email</button></form>
                 @elseif ($mode === 'forgot')
                     <h1 class="display display-sm">Forgot your <em>password?</em></h1>
-                    <p class="lead">Enter your email and we will send you a code.</p>
+                    @if ($byEmail)
+                        <p class="lead">Enter your email and we will send you a code.</p>
+                    @else
+                        <p class="lead">Our team gives you a 6-digit code. @if ($brand['phone'])Call us at <a href="{{ $brand['phone_link'] }}">{{ $brand['phone'] }}</a>@else Call the clinic @endif or ask at the front desk, then enter your email here.</p>
+                    @endif
                     <form method="post" action="{{ url('/account/forgot') }}">
                         @csrf
                         <label class="field">Email<input type="email" name="email" value="{{ old('email') }}" required autofocus></label>
-                        <button class="btn btn-brand btn-lg btn-block">Send code</button>
+                        <button class="btn btn-brand btn-lg btn-block">{{ $byEmail ? 'Send code' : 'I have a code' }}</button>
                     </form>
                     <p class="auth-switch"><a href="{{ url('/account/login') }}">Back to sign in</a></p>
                 @else
                     <h1 class="display display-sm">Choose a new <em>password</em></h1>
+                    @unless ($byEmail)<p class="lead">Enter the code our team gave you. It works for {{ \App\Services\CustomerAccounts::CODE_MINUTES }} minutes.</p>@endunless
                     <form method="post" action="{{ url('/account/reset') }}">
                         @csrf
                         <label class="field">Email<input type="email" name="email" value="{{ old('email', $email) }}" required></label>
-                        <label class="field">Code from the email<input class="code-input" name="code" inputmode="numeric" maxlength="6" required></label>
+                        <label class="field">{{ $byEmail ? 'Code from the email' : 'Code from the clinic' }}<input class="code-input" name="code" inputmode="numeric" maxlength="6" required></label>
                         <div class="field-row">
                             <label class="field">New password<input type="password" name="password" autocomplete="new-password" required minlength="8"></label>
                             <label class="field">Again<input type="password" name="password_confirmation" autocomplete="new-password" required minlength="8"></label>

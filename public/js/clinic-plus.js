@@ -253,6 +253,38 @@
         drawProfile();
     }
 
+    /** What staff read about a client's online account. Without an email service the clinic confirms accounts itself. */
+    function accountState(account, byEmail) {
+        if (account.email_verified_at) return byEmail ? 'Online account · email verified' : 'Online account · confirmed';
+        if (!byEmail) return 'Signed up online · waiting for the clinic to confirm';
+        return account.waiting ? 'Signed up online · email not verified yet' : 'Online account · email not verified';
+    }
+
+    /** The button that stands in for a code the client cannot get: confirm the account, or give a password code. */
+    function accountHelp(account, can, byEmail) {
+        if (!account.email_verified_at) return can.edit ? `<button class="btn btn-light btn-sm" data-verify-email>${byEmail ? 'Mark email verified' : 'Confirm account'}</button>` : '';
+        return can.account_code ? '<button class="btn btn-light btn-sm" data-account-code title="For a client who forgot their password">Password code</button>' : '';
+    }
+
+    /** A reminder on the clients list while online sign-ups wait for the clinic to confirm them. */
+    async function waitingAccounts(run) {
+        const waiting = await k.api('client-accounts/waiting');
+        if (run !== k.run()) return;
+        $('#waiting-accounts')?.remove();
+        if (!waiting.length) return;
+        const one = waiting.length === 1;
+        $('.toolbar')?.insertAdjacentHTML('beforebegin', `<div class="note-banner accounts-waiting" id="waiting-accounts"><span><strong>${waiting.length} online ${one ? 'sign-up is' : 'sign-ups are'} waiting</strong> for the clinic to confirm ${one ? 'it' : 'them'}. ${one ? 'This client' : 'These clients'} cannot use the website account until then.</span><button type="button" class="btn btn-light btn-sm" data-waiting-accounts>Review</button></div>`);
+    }
+
+    /** The waiting sign-ups, each with buttons to confirm or remove it. Closes itself when none is left. */
+    async function reviewAccounts() {
+        const waiting = await k.api('client-accounts/waiting');
+        if (!waiting.length) { k.closeDialog(); return; }
+        const phoneNote = w => w.phone_matches === null ? '' : `<span class="cp-chip ${w.phone_matches ? 'is-ok' : 'is-warn'}">${w.phone_matches ? 'Phone matches their file' : 'Phone is not the one on their file'}</span>`;
+        const rows = waiting.map(w => `<tr><td><strong>${k.esc(w.name)}</strong><div class="text-muted small">${k.esc(w.email)}${w.phone ? ` · ${k.esc(w.phone)}` : ''}</div>${phoneNote(w)}</td><td>${k.esc(day(w.signed_up))}</td><td class="waiting-actions">${w.client_id ? `<button type="button" class="btn btn-light btn-sm" data-client="${w.client_id}">Open client</button>` : ''}<button type="button" class="btn btn-light btn-sm" data-remove-account="${w.id}">Remove</button><button type="button" class="btn btn-primary btn-sm" data-confirm-account="${w.id}">Confirm</button></td></tr>`).join('');
+        k.openDialog('Online sign-ups waiting', `<p class="list-intro">These people signed up on the website with details the clinic already has. <strong>Confirm</strong> one only when you are sure it is the client, for example after a call to the number on their file: their earlier visits then show in the account. If the client says it was not them, or forgot the password they chose, <strong>Remove</strong> it and they can sign up again.</p><div class="table-responsive"><table class="table waiting-list"><thead><tr><th>Signed up as</th><th>When</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="form-actions"><button type="button" class="btn btn-light" data-close>Close</button></div>`);
+    }
+
     function drawProfile() {
         const {data, tab} = profile, c = data.client;
         const unpaid = (data.invoices || []).filter(i => i.balance_cents > 0);
@@ -261,6 +293,7 @@
         const openCalls = data.follow_ups.filter(f => ['open', 'contacted'].includes(f.status));
         const counts = {money: unpaid.length, forms: pending.length, follow: openCalls.length};
         const a = data.account;
+        const byEmail = data.codes_by_email !== false;
         const people = a?.people?.length ? `<span class="cp-chip" title="People this client booked for on the website">${k.icon('users')} Books for ${a.people.map(p => `<button class="link-button" data-client="${p.id}">${k.esc(p.name)}</button>`).join(', ')}</span>` : '';
         const visitSplit = a?.counts ? `<span class="cp-chip" title="Visits on the website account, not counting cancelled ones">${k.icon('calendar-check')} ${a.counts.own} own ${a.counts.own === 1 ? 'visit' : 'visits'} · ${a.counts.others} booked for others</span>` : '';
         const bookers = (data.booked_by || []).filter(b => !a || a.own || b.id !== a.owner?.id);
@@ -269,7 +302,7 @@
         const askEmail = noEmail ? `<span class="cp-chip is-warn">${k.icon('envelope')} No email · can’t log in — ask for it</span>${data.can.edit ? '<button class="btn btn-light btn-sm" data-cp-edit="email">Add email</button>' : ''}` : '';
         const account = !a ? `${noEmail ? '' : '<span class="cp-chip">No online account</span>'}${bookedBy}`
             : !a.own ? `<span class="cp-chip" title="Booked on the website from someone else’s account">${k.icon('user-friends')} Booked online by ${a.owner ? `<button class="link-button" data-client="${a.owner.id}">${k.esc(a.name)}</button>` : k.esc(a.name)} · ${k.esc(a.email)}</span>`
-            : `<span class="cp-chip ${a.email_verified_at ? 'is-ok' : 'is-warn'}">${k.icon(a.email_verified_at ? 'check-circle' : 'envelope')} ${a.email_verified_at ? 'Online account · email verified' : a.waiting ? 'Signed up online · email not verified yet' : 'Online account · email not verified'}</span>${!a.email_verified_at && data.can.edit ? '<button class="btn btn-light btn-sm" data-verify-email>Mark email verified</button>' : ''}${visitSplit}${people}${bookedBy}`;
+            : `<span class="cp-chip ${a.email_verified_at ? 'is-ok' : 'is-warn'}">${k.icon(a.email_verified_at ? 'check-circle' : 'envelope')} ${accountState(a, byEmail)}</span>${accountHelp(a, data.can, byEmail)}${visitSplit}${people}${bookedBy}`;
         const quick = [
             data.can.book ? `<button class="btn btn-primary" data-cp-book>${k.icon('calendar-plus')} Book visit</button>` : '',
             data.can.forms ? `<button class="btn btn-light" data-fill-form>${k.icon('file-signature')} Fill a form</button>` : '',
@@ -649,6 +682,20 @@
             return true;
         }
         if (data.verifyEmail !== undefined) { const result = await k.api(`clients/${profile.id}/verify-email`, {method: 'POST'}); k.toast(result.message); await clientPage(profile.id, false); return true; }
+        if (data.accountCode !== undefined) {
+            const result = await k.api(`clients/${profile.id}/account-code`, {method: 'POST'});
+            k.openDialog('Password code', `<p class="list-intro">Read this code to <strong>${k.esc(profile.data.client.name)}</strong> and to nobody else. If they are not in front of you, call the number on their file. It works for ${result.minutes} minutes, and a new code replaces it.</p><p class="account-code">${k.esc(result.code)}</p><p class="list-intro">They open <strong>Sign in</strong>, then <strong>Forgot password</strong>, and enter <strong>${k.esc(result.email)}</strong>, this code and a new password.</p><div class="form-actions"><button type="button" class="btn btn-primary" data-close>Done</button></div>`);
+            return true;
+        }
+        if (data.waitingAccounts !== undefined) { await reviewAccounts(); return true; }
+        if (data.confirmAccount || data.removeAccount) {
+            if (data.removeAccount && !confirm('Remove this sign-up? The person can sign up again.')) return true;
+            const result = data.removeAccount ? await k.api(`client-accounts/${data.removeAccount}`, {method: 'DELETE'}) : await k.api(`client-accounts/${data.confirmAccount}/confirm`, {method: 'POST'});
+            k.toast(result.message);
+            await k.reloadCurrent();
+            await reviewAccounts();
+            return true;
+        }
         if (data.recordNote) {
             k.openDialog('Add a note to the record', `<form id="note-form"><div class="form-error" role="alert"></div><p class="list-intro">The record stays as it was signed off. Your note is added under it with your name and today’s date.</p><label class="full">Note<textarea class="form-control" name="note" rows="4" required maxlength="5000"></textarea></label><div class="form-actions"><button type="button" class="btn btn-light" data-close>Cancel</button><button class="btn btn-primary">Add note →</button></div></form>`);
             $('#note-form').addEventListener('submit', async event => {
@@ -682,7 +729,7 @@
     }
 
     window.ClinicPlus = {
-        pages, click, reload, clientPage, followUp, dashCalls, fillForm, signedForm,
+        pages, click, reload, clientPage, followUp, dashCalls, fillForm, signedForm, waitingAccounts,
         init(kit) { k = kit; },
         kit: () => k,
     };
